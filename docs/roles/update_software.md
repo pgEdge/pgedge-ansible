@@ -37,6 +37,7 @@ The role leaves the following alone:
   package is, and pgEdge's repositories publish a major release of Postgres
   under new package names.
 - The Lakekeeper host of a ColdFront cluster.
+- The AI DBA Workbench host.
 
 ## Role Dependencies
 

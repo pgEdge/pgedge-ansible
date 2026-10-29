@@ -8,7 +8,7 @@
 # point the host back at pgEdge's servers later, as an upgrade of
 # pgedge-release would.
 
-- hosts: pgedge:backup
+- hosts: pgedge:backup:ai_dba_workbench
   become: true
 
   vars:
