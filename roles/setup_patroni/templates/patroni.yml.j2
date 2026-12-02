@@ -112,6 +112,11 @@ postgresql:
 
   pg_hba:
   - local all postgres peer
+{% if monitoring_enabled | bool %}
+  # The Prometheus exporters, over the socket, as the account named for their
+  # role.
+  - local {{ db_list }} {{ monitor_user }} peer
+{% endif %}
   - host all all 127.0.0.1/32 scram-sha-256
   # pgEdge Distributed Postgres node communication and admin user
 {% for host in groups['pgedge'] %}

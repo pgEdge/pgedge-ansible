@@ -235,6 +235,50 @@ etcd_tls_dir: "/etc/etcd/tls"
 etcd_version: "3.6.17"
 etcd_install_dir: "/usr/local/etcd"
 
+# Prometheus monitoring. Set monitoring_enabled on 'all', not on 'pgedge': the
+# HAProxy, backup and Lakekeeper hosts run an exporter too, and setup_haproxy
+# and setup_etcd read it to open the metrics endpoints HAProxy and etcd serve
+# themselves. Patroni serves its own on its REST API whether or not this is set.
+#
+# install_exporters and setup_exporters install and run the exporters, from
+# upstream's release archives as install_etcd does, since no repository the
+# collection uses packages them. Each one listens on every interface, without
+# authentication, as Patroni's REST API and HAProxy's statistics page already
+# do; firewall the ports if that matters.
+
+monitoring_enabled: false
+
+# The account the exporters run as, on every host, and the Postgres role the
+# database exporters log in as. The two share a name, so Postgres admits the
+# exporters by peer authentication over its socket and the role needs no
+# password. setup_exporters grants the role pg_monitor and what Spock needs.
+
+monitor_user: pgedge_monitor
+
+# Leave node_exporter out on hosts that already run one of their own, which
+# would hold its port.
+
+node_exporter_enabled: true
+
+# The exporter releases, read by install_exporters to fetch them and by
+# setup_exporters to run them. Each one is unpacked into its own directory
+# under exporter_install_dir, named for its version, so changing a version here
+# installs the new release beside the old one, restarts the exporter on it and
+# then removes the old one.
+
+exporter_install_dir: /usr/local/prometheus
+node_exporter_version: "1.13.1"
+postgres_exporter_version: "0.21.1"
+sql_exporter_version: "0.24.14"
+pgbouncer_exporter_version: "0.12.1"
+
+# Where etcd serves its metrics, over plain HTTP so that Prometheus needs no
+# client certificate. etcd's client port serves them too, but only to a client
+# holding a certificate from the cluster's authority. Read by setup_etcd and by
+# setup_exporters, which lists it among the scrape targets.
+
+etcd_metrics_port: 2381
+
 # Patroni cluster name within the DCS. This is the second half of every key
 # Patroni writes, and the collection derives it from values that are identical
 # on every node. A store shared by more than one zone needs a distinct scope

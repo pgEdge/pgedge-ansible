@@ -195,6 +195,24 @@ The run restarts Postgres, so it refuses to start when `pg_allow_restart` is
 `false`. Change [`etcd_version`](configuration/etcd.md#etcd_version) in the
 inventory first to update etcd in the same run.
 
+### Monitoring the Cluster with Prometheus
+
+To deploy Prometheus exporters on every host of the cluster, set
+`monitoring_enabled` under `all` in the inventory and run the playbook:
+
+```yaml
+all:
+  vars:
+    monitoring_enabled: true
+```
+
+The run ends by printing the cluster's scrape targets, and writes them beside
+the playbook as `prometheus-targets.json`, which Prometheus reads through its
+file-based service discovery. On a running cluster, the run restarts each etcd
+member in turn and restarts HAProxy once. See
+[Monitoring Configuration](configuration/monitoring.md) for the endpoints, the
+Spock metrics and which lag to alert on.
+
 ### Disaster Recovery
 
 When a node fails in a Spock cluster, restore it on a provisioned recovery

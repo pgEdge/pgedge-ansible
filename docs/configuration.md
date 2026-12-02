@@ -30,6 +30,8 @@ apply across roles unless noted otherwise.
   logical replication exception handling.
 - [ColdFront Configuration Parameters](#coldfront-configuration-parameters) -
   Enable the tiered-storage add-on and its Lakekeeper catalog.
+- [Monitoring Parameters](#monitoring-parameters) - Deploy Prometheus
+  exporters and list the cluster's scrape targets.
 - [Path Override Parameters](#path-override-parameters) - Override default
   PostgreSQL installation paths.
 - [Internal Variables](#internal-variables) - Computed variables available for
@@ -241,6 +243,23 @@ tiered-storage add-on and its Lakekeeper catalog:
 See the [ColdFront Configuration](configuration/coldfront.md) document for
 the complete parameter list, including the remaining Lakekeeper and object
 store settings.
+
+## Monitoring Parameters
+
+The following table describes the main parameters that control the Prometheus
+exporters:
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| monitoring_enabled | false | Whether the cluster runs Prometheus exporters and opens the HAProxy and etcd metrics endpoints. Set it under `all`. |
+| monitor_user | pgedge_monitor | Account the exporters run as, and the Postgres role they log in as. |
+| node_exporter_enabled | true | Whether every host runs `node_exporter`. |
+| etcd_metrics_port | 2381 | Port etcd serves its metrics on, over plain HTTP. |
+| prometheus_targets_file | {{ playbook_dir }}/prometheus-targets.json | Where the run writes the scrape targets on the controller. Empty writes no file. |
+
+See the [Monitoring Configuration](configuration/monitoring.md) document for
+the complete parameter list, including exporter versions, download locations
+and ports.
 
 ## Path Override Parameters
 

@@ -1,0 +1,139 @@
+# Written by the pgedge.platform collection's setup_exporters role.
+#
+# Spock's replication state, read in each database Spock runs in.
+#
+# Every query reports only on a zone's primary. A Patroni replica holds a
+# physical copy of Spock's catalog and progress, but replicates nothing itself:
+# on one, lag_tracker reports lag that grows without end, and sub_show_status()
+# reports every subscription as down.
+#
+# Which lag to alert on:
+#
+# - spock_slot_lag_bytes is the provider's measure: how much WAL the provider
+#   holds that a subscriber has not confirmed. It grows whenever a subscriber
+#   falls behind or stops, which makes it the one to alert on.
+#
+# - spock_lag_tracker_* are the subscriber's measures, as Spock's lag_tracker
+#   view reports them. They are updated only when a transaction arrives, so a
+#   subscriber that stops receiving keeps reporting the lag it last had.
+#   lag_seconds is the time since the last replicated commit, so it also grows
+#   while the cluster is simply idle.
+
+collector_name: spock
+
+metrics:
+
+- metric_name: spock_subscription_replicating
+  type: gauge
+  help: >-
+    Whether the subscription is replicating: 1 when Spock reports its status as
+    replicating, 0 for any other status, which the status label names.
+  key_labels: [datname, subscription_name, provider_node, status]
+  values: [replicating]
+  query_ref: subscriptions
+
+- metric_name: spock_slot_lag_bytes
+  type: gauge
+  help: >-
+    WAL the provider holds that the subscriber on this replication slot has not
+    yet confirmed, in bytes.
+  key_labels: [datname, slot_name]
+  values: [lag_bytes]
+  query_ref: slots
+
+- metric_name: spock_slot_active
+  type: gauge
+  help: Whether a subscriber is connected to this replication slot.
+  key_labels: [datname, slot_name]
+  values: [active]
+  query_ref: slots
+
+- metric_name: spock_lag_tracker_lag_bytes
+  type: gauge
+  help: >-
+    Replication lag in bytes, as Spock's lag_tracker reports it on the
+    subscriber. Updated only when a transaction arrives.
+  key_labels: [datname, origin_name, receiver_name]
+  values: [lag_bytes]
+  query_ref: lag_tracker
+
+- metric_name: spock_lag_tracker_lag_seconds
+  type: gauge
+  help: >-
+    Time since the last commit received from the origin, as Spock's lag_tracker
+    reports it on the subscriber. Grows while the origin is idle.
+  key_labels: [datname, origin_name, receiver_name]
+  values: [lag_seconds]
+  query_ref: lag_tracker
+
+- metric_name: spock_lag_tracker_commit_timestamp_seconds
+  type: gauge
+  help: >-
+    When the origin committed the last transaction the subscriber received, as
+    a Unix timestamp.
+  key_labels: [datname, origin_name, receiver_name]
+  values: [commit_timestamp]
+  query_ref: lag_tracker
+
+- metric_name: spock_exception_log_rows
+  type: gauge
+  help: >-
+    Rows in spock.exception_log: transactions or statements the subscriber
+    could not apply and handled according to its exception behaviour.
+  key_labels: [datname]
+  values: [exception_log_rows]
+  query_ref: logs
+
+- metric_name: spock_resolutions_last_id
+  type: counter
+  help: >-
+    The highest id in spock.resolutions, which grows by one for each conflict
+    Spock resolves while spock.save_resolutions is on. Its rate is the rate of
+    conflicts.
+  key_labels: [datname]
+  values: [resolutions_last_id]
+  query_ref: logs
+
+queries:
+
+- query_name: subscriptions
+  query: |
+    SELECT current_database() AS datname,
+           subscription_name,
+           provider_node,
+           status,
+           CASE WHEN status = 'replicating' THEN 1 ELSE 0 END AS replicating
+      FROM spock.sub_show_status()
+     WHERE NOT pg_is_in_recovery()
+
+- query_name: slots
+  query: |
+    SELECT current_database() AS datname,
+           slot_name::text AS slot_name,
+           pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn) AS lag_bytes,
+           CASE WHEN active THEN 1 ELSE 0 END AS active
+      FROM pg_replication_slots
+     WHERE NOT pg_is_in_recovery()
+       AND plugin = 'spock_output'
+       AND database = current_database()
+       AND confirmed_flush_lsn IS NOT NULL
+
+- query_name: lag_tracker
+  query: |
+    SELECT current_database() AS datname,
+           coalesce(origin_name::text, '') AS origin_name,
+           coalesce(receiver_name::text, '') AS receiver_name,
+           coalesce(replication_lag_bytes, 0) AS lag_bytes,
+           coalesce(extract(epoch FROM replication_lag), 0) AS lag_seconds,
+           extract(epoch FROM commit_timestamp) AS commit_timestamp
+      FROM spock.lag_tracker
+     WHERE NOT pg_is_in_recovery()
+       AND commit_timestamp IS NOT NULL
+
+- query_name: logs
+  query: |
+    SELECT current_database() AS datname,
+           (SELECT count(*) FROM spock.exception_log) AS exception_log_rows,
+           (SELECT coalesce(max(id), 0) FROM spock.resolutions)
+             AS resolutions_last_id
+     WHERE NOT pg_is_in_recovery()

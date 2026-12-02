@@ -76,6 +76,13 @@ committed. It also sets up the backup servers before the pgEdge nodes, since the
 restore reads from them, and runs `setup_pgedge` with `pgedge_seed_zone` set to
 the restored zone. See [Recovering a Cluster from Backup](recovery.md).
 
+[`install_exporters`](roles/install_exporters.md) and
+[`setup_exporters`](roles/setup_exporters.md) come after `finalize_backrest`,
+in a play of their own, gated on `monitoring_enabled`. They need a cluster that
+is wired together, because the Spock exporter's role is granted access in every
+database Spock runs in. See
+[Monitoring Configuration](configuration/monitoring.md).
+
 [`update_software`](roles/update_software.md) comes after the whole sequence,
 in a play of its own, and does nothing unless a run sets
 `permit_software_updates`. It then applies minor updates to the software the
@@ -83,7 +90,7 @@ sequence installed, restarting one host at a time.
 
 ## Role Categories
 
-The roles in this collection fall into seven categories.
+The roles in this collection fall into eight categories.
 
 ### Configuration Foundation
 
@@ -128,6 +135,15 @@ The roles in this collection fall into seven categories.
 | [`recover_postgres`](roles/recover_postgres.md) | Builds the cluster's Postgres from a backup, in place of `setup_postgres`. |
 | [`wipe_cluster`](roles/wipe_cluster.md) | Tears down every cluster component except the backups, ahead of a redeployment or a recovery. |
 | [`remove_zone`](roles/remove_zone.md) | Detaches one zone from a running cluster, clearing it from every other zone and resetting its databases. |
+
+### Monitoring
+
+These roles are optional and run only when `monitoring_enabled` is set.
+
+| Role | Description |
+|------|-------------|
+| [`install_exporters`](roles/install_exporters.md) | Installs the Prometheus exporters from their upstream releases. |
+| [`setup_exporters`](roles/setup_exporters.md) | Configures and starts the exporters, and lists the cluster's scrape targets. |
 
 ### Maintenance
 

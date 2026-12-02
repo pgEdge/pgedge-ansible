@@ -1,0 +1,29 @@
+---
+
+# Run the Prometheus exporters install_exporters installed, and tell the
+# operator where Prometheus can scrape the cluster. Runs on every host of the
+# cluster, after the cluster is wired together, because the database exporters
+# read Spock's state, and their role has to be granted access to it in every
+# database Spock runs in.
+
+- name: Give the exporters a role on the cluster
+  include_tasks: database.yaml
+  when: inventory_hostname in groups['pgedge']
+
+- name: Ensure the exporter configuration directory exists
+  file:
+    path: "{{ exporter_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Run each exporter this host has
+  include_tasks: exporter.yaml
+  loop: "{{ monitoring_exporters }}"
+  loop_control:
+    loop_var: exporter
+
+- name: Publish the cluster's scrape targets
+  include_tasks: targets.yaml

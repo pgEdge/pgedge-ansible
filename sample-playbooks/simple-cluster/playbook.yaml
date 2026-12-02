@@ -45,6 +45,26 @@
     when: pgbouncer_enabled | bool
   - setup_pgedge
 
+# Prometheus exporters, when monitoring_enabled is set on 'all'. Every host
+# gets node_exporter, and the pgEdge nodes also get exporters for Postgres, for
+# Spock and, where they pool, for pgBouncer. The run then prints the cluster's
+# scrape targets, and writes them beside this playbook as
+# prometheus-targets.json for Prometheus's file-based discovery.
+#
+# It comes once the cluster is wired together, because the Spock exporter's
+# role is granted access in every database Spock runs in.
+
+- hosts: pgedge
+
+  collections:
+  - pgedge.platform
+
+  roles:
+  - role: install_exporters
+    when: monitoring_enabled | bool
+  - role: setup_exporters
+    when: monitoring_enabled | bool
+
 # Apply minor updates to the cluster's software. This does nothing unless the
 # run asks for it with -e permit_software_updates=true, so it can stay here
 # while the cluster is deployed and changed as usual. When asked, it updates

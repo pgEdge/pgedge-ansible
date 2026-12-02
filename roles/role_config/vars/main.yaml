@@ -587,3 +587,38 @@ coldfront_s3_hostport: "{{ coldfront_s3_endpoint | urlsplit('netloc') }}"
 # coldfront.set_storage_secret() and the archiver's config.yaml both
 # take. The archiver refuses any other value.
 coldfront_s3_url_style: "{{ 'path' if coldfront_s3_path_style else 'vhost' }}"
+
+# The exporters this host runs when monitoring_enabled is set. Every host runs
+# node_exporter unless the inventory leaves it out. A pgEdge node also runs
+# postgres_exporter for Postgres itself, sql_exporter for Spock, and
+# pgbouncer_exporter where it pools. The other services the collection runs
+# serve their own metrics.
+
+monitoring_exporters: >-
+  {{ (['node_exporter'] if node_exporter_enabled | bool else [])
+     + (['postgres_exporter', 'sql_exporter']
+        if inventory_hostname in groups['pgedge'] else [])
+     + (['pgbouncer_exporter']
+        if inventory_hostname in groups['pgedge']
+           and pgbouncer_enabled | bool else []) }}
+
+# Each exporter's release, and the directory its archive unpacks to. Upstream
+# names the archive, and the directory inside it, after the exporter, its
+# version, the OS and the architecture, in Go's spelling of the architecture.
+
+exporter_versions:
+  node_exporter: "{{ node_exporter_version }}"
+  postgres_exporter: "{{ postgres_exporter_version }}"
+  sql_exporter: "{{ sql_exporter_version }}"
+  pgbouncer_exporter: "{{ pgbouncer_exporter_version }}"
+
+exporter_arch: >-
+  {{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(
+       ansible_facts['architecture'], ansible_facts['architecture']) }}
+
+exporter_release_dirs: >-
+  {%- set dirs = {} %}
+  {%- for name, version in exporter_versions.items() %}
+  {%-   set _ = dirs.update({name: exporter_install_dir ~ '/' ~ name ~ '-'
+                                   ~ version ~ '.linux-' ~ exporter_arch}) %}
+  {%- endfor %}{{ dirs }}

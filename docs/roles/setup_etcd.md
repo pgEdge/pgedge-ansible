@@ -107,6 +107,10 @@ Network configuration uses these values:
 - `listen-client-urls` listens on the node IP and localhost on port 2379.
 - `listen-peer-urls` listens on the node IP for peer communication on port
   2380.
+- `listen-metrics-urls` serves Prometheus metrics over plain HTTP on the node
+  IP and localhost, on `etcd_metrics_port` (2381 by default). It is present
+  only when `monitoring_enabled` is set. See
+  [Monitoring Configuration](../configuration/monitoring.md).
 
 Timeouts are set to 20 seconds for dial, read, and write operations.
 

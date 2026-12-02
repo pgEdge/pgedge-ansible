@@ -47,7 +47,13 @@ CASES = {
          "initial-cluster": ",".join(
              "node%d=https://%s:2380" % (i, node)
              for i, node in enumerate(NODES)),
-         "initial-cluster-state": "new"},
+         "initial-cluster-state": "new",
+         "listen-metrics-urls": None},
+    ),
+    "monitoring on": (
+        {"monitoring_enabled": True},
+        {"listen-metrics-urls": "http://%s:2381,http://127.0.0.1:2381"
+                                % NODES[0]},
     ),
     "joining a running zone": (
         {"etcd_join_cluster": "node0=https://192.168.6.10:2380,"
@@ -74,10 +80,19 @@ CASES = {
 
 env = Environment(trim_blocks=True, keep_trailing_newline=True,
                   undefined=StrictUndefined)
+env.filters["bool"] = lambda v: str(v).strip().lower() in (
+    "true", "yes", "on", "1")
+
+# The monitoring settings setup_etcd reads come from role_config, which every
+# role depends on, rather than from its own defaults.
+SHARED = yaml.safe_load(
+    (REPO / "roles" / "role_config" / "defaults" / "main.yaml").read_text())
 
 
 def context_for(overrides):
     context = yaml.safe_load(DEFAULTS.read_text())
+    context.update({key: SHARED[key]
+                    for key in ("monitoring_enabled", "etcd_metrics_port")})
     context.update(overrides)
     context.update({
         "nodes_in_zone": NODES,

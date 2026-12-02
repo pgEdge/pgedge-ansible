@@ -1,0 +1,65 @@
+---
+
+# Run one exporter, included once for each exporter this host has. The
+# exporter is restarted only when its configuration or its unit changed, and a
+# new release changes the unit, which names the release's directory.
+
+- name: Write the {{ exporter }} configuration
+  template:
+    src: "{{ item.name }}.j2"
+    dest: "{{ exporter_config_dir }}/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "{{ '0600' if item.secret | default(false) else '0644' }}"
+  loop: "{{ exporter_services[exporter].configs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: exporter_config
+  become: true
+
+- name: Install the {{ exporter }} service
+  template:
+    src: exporter.service.j2
+    dest: "/etc/systemd/system/{{ exporter_unit }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: exporter_service_file
+  become: true
+
+- name: Reload systemd to read the {{ exporter }} service
+  systemd_service:
+    daemon_reload: true
+  become: true
+  when: exporter_service_file is changed
+
+- name: Ensure {{ exporter }} is enabled and running
+  systemd_service:
+    name: "{{ exporter_unit }}"
+    enabled: true
+    state: >-
+      {{ 'restarted' if exporter_config is changed
+                        or exporter_service_file is changed
+         else 'started' }}
+  become: true
+
+# A release the exporter no longer runs is removed only now that the exporter
+# runs the configured one. Removing it first would leave systemd nothing to
+# restart a failed exporter with, should the run stop between the two.
+
+- name: Find the {{ exporter }} releases this host no longer runs
+  find:
+    paths: "{{ exporter_install_dir }}"
+    file_type: directory
+    patterns: "{{ exporter }}-*.linux-*"
+  register: exporter_releases
+  become: true
+
+- name: Remove the {{ exporter }} releases this host no longer runs
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ exporter_releases.files | map(attribute='path')
+       | reject('equalto', exporter_release_dirs[exporter]) | list }}
+  become: true

@@ -1,0 +1,203 @@
+---
+# Verify the Prometheus exporters and the metrics endpoints the cluster's own
+# services serve, on a cluster deployed with monitoring_enabled. Shared by the
+# scenarios: what a host is checked for follows from its group and from whether
+# the cluster is HA and pooled.
+#
+# run-test.sh passes monitoring_targets_file, where the deployment wrote the
+# scrape targets, and the last play fetches every one of them from the
+# controller, as Prometheus would.
+
+- hosts: pgedge:haproxy:backup
+  become: true
+
+  vars:
+    db_names:
+    - demo
+    zones: >-
+      {{ groups['pgedge'] | map('extract', hostvars) | map(attribute='zone')
+         | unique | list }}
+
+  tasks:
+
+  - name: Scrape node_exporter
+    uri:
+      url: http://127.0.0.1:9100/metrics
+      return_content: true
+    register: node_metrics
+
+  - name: Assert node_exporter reports the host
+    assert:
+      that:
+      - "'node_uname_info{' in node_metrics.content"
+
+  - name: Check the pgEdge node's exporters
+    when: inventory_hostname in groups['pgedge']
+    block:
+
+    # The database exporters keep their connections open, and the first
+    # scrape after Postgres restarts fails on the stale one before the
+    # exporter reconnects. The test cluster's leaders have just moved, which
+    # restarts the old ones, so a scrape is retried rather than judged once.
+
+    - name: Scrape postgres_exporter
+      uri:
+        url: http://127.0.0.1:9187/metrics
+        return_content: true
+      register: postgres_metrics
+      until: postgres_metrics.content | default('') is search('(?m)^pg_up 1$')
+      retries: 5
+      delay: 3
+      failed_when: false
+
+    - name: Assert postgres_exporter reaches Postgres
+      assert:
+        that:
+        - postgres_metrics.content is search('(?m)^pg_up 1$')
+        fail_msg: postgres_exporter cannot reach Postgres as the monitoring role.
+
+    - name: Scrape sql_exporter
+      uri:
+        url: http://127.0.0.1:9399/metrics
+        return_content: true
+      register: spock_metrics
+      until: >-
+        spock_metrics.content | default('')
+        | regex_findall('(?m)^up\{job="spock",[^}]*\} 1$') | length
+        == db_names | length
+      retries: 5
+      delay: 3
+      failed_when: false
+
+    - name: Ask whether this node runs its zone's primary
+      command: psql -Atc "SELECT NOT pg_is_in_recovery()"
+      become_user: postgres
+      register: is_primary
+      changed_when: false
+
+    # Every zone's primary subscribes to every other zone, once per database,
+    # and the subscription has to be replicating. A replica reports nothing:
+    # its physical copy of Spock's state would only show stale lag and
+    # subscriptions that look down.
+
+    - name: Assert sql_exporter reads Spock in every database
+      assert:
+        that:
+        - spock_metrics.content is search(
+            '(?m)^up\{job="spock",target="' ~ item ~ '"\} 1$')
+        - spock_metrics.content is not search(
+            '(?m)^scrape_errors_total\{[^}]*target="' ~ item ~ '"\} [1-9]')
+        fail_msg: >-
+          sql_exporter cannot connect to {{ item }}, or its Spock queries fail
+          there, which is what a missing grant looks like.
+      loop: "{{ db_names }}"
+
+    - name: Assert the primary reports every subscription replicating
+      assert:
+        that:
+        - subscriptions | length == (zones | length - 1) * db_names | length
+        - subscriptions | reject('equalto', '1') | list | length == 0
+        - slots | length == (zones | length - 1) * db_names | length
+        fail_msg: >-
+          Expected {{ (zones | length - 1) * db_names | length }} replicating
+          subscriptions and as many provider slots; got subscriptions
+          {{ subscriptions }} and slots {{ slots }}.
+      vars:
+        subscriptions: >-
+          {{ spock_metrics.content | regex_findall(
+               '(?m)^spock_subscription_replicating\{[^}]*\} (\S+)$') }}
+        slots: >-
+          {{ spock_metrics.content | regex_findall(
+               '(?m)^spock_slot_lag_bytes\{[^}]*\} (\S+)$') }}
+      when: is_primary.stdout == 't'
+
+    - name: Assert a replica reports no Spock state
+      assert:
+        that:
+        - spock_metrics.content is not search('(?m)^spock_')
+      when: is_primary.stdout != 't'
+
+    - name: Scrape pgbouncer_exporter
+      uri:
+        url: http://127.0.0.1:9127/metrics
+        return_content: true
+      register: pgbouncer_metrics
+      when: pgbouncer_enabled | default(false) | bool
+
+    - name: Assert pgbouncer_exporter reaches the pooler
+      assert:
+        that:
+        - pgbouncer_metrics.content is search('(?m)^pgbouncer_up 1$')
+      when: pgbouncer_enabled | default(false) | bool
+
+    - name: Scrape Patroni and etcd
+      uri:
+        url: "{{ item }}"
+        return_content: true
+      loop:
+      - http://127.0.0.1:8008/metrics
+      - http://127.0.0.1:2381/metrics
+      register: ha_metrics
+      when: is_ha_cluster | default(false) | bool
+
+    - name: Assert Patroni and etcd report a healthy node
+      assert:
+        that:
+        - ha_metrics.results[0].content
+          is search('(?m)^patroni_postgres_running\{[^}]*\} 1$')
+        - ha_metrics.results[1].content
+          is search('(?m)^etcd_server_has_leader 1$')
+      when: is_ha_cluster | default(false) | bool
+
+  - name: Check HAProxy's metrics beside its statistics page
+    when: inventory_hostname in groups['haproxy'] | default([])
+    block:
+
+    - name: Scrape HAProxy
+      uri:
+        url: http://127.0.0.1:7000/metrics
+        return_content: true
+      register: haproxy_metrics
+
+    - name: Read HAProxy's statistics page
+      uri:
+        url: http://127.0.0.1:7000/
+      register: haproxy_stats
+
+    - name: Assert HAProxy serves both
+      assert:
+        that:
+        - haproxy_metrics.content is search('(?m)^haproxy_backend_active_servers\{')
+        - haproxy_stats.status == 200
+
+# Every target the deployment published answers with metrics from the
+# controller, and every host of the cluster is among them.
+
+- hosts: localhost
+  gather_facts: false
+
+  tasks:
+
+  - name: Read the scrape targets the deployment wrote
+    set_fact:
+      prometheus_targets: "{{ lookup('file', monitoring_targets_file) | from_json }}"
+
+  - name: Assert every host of the cluster runs node_exporter
+    assert:
+      that:
+      - (groups['pgedge'] + groups['haproxy'] | default([])
+         + groups['backup'] | default([]))
+        | difference(node_hosts) | length == 0
+    vars:
+      node_hosts: >-
+        {{ prometheus_targets | selectattr('labels.exporter', 'equalto', 'node_exporter')
+           | map(attribute='targets') | flatten
+           | map('regex_replace', ':[0-9]+$', '') | list }}
+
+  - name: Scrape every target from the controller
+    uri:
+      url: "http://{{ item.targets | first }}/metrics"
+      return_content: false
+    loop: "{{ prometheus_targets }}"
+    loop_control:
+      label: "{{ item.labels.exporter }} on {{ item.targets | first }}"

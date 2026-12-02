@@ -1,0 +1,29 @@
+# Written by the pgedge.platform collection's setup_exporters role.
+#
+# One target per database in db_names, because Spock keeps its state in each
+# database separately. sql_exporter labels each series with job="spock" and
+# target="<database>"; Prometheus keeps its own job label and renames this one
+# to exported_job.
+
+global:
+  scrape_timeout: 10s
+  scrape_timeout_offset: 500ms
+  min_interval: 0s
+  max_connections: 3
+  max_idle_connections: 3
+  max_connection_lifetime: 5m
+
+jobs:
+- job_name: spock
+  collectors:
+  - spock
+  static_configs:
+  - targets:
+{% for db in db_names %}
+      {{ db | to_json }}: {{ ('postgres+unix:/var/run/postgresql:' ~ pg_port ~ '/'
+                              ~ (db | urlencode) ~ '?user=' ~ (monitor_user | urlencode)
+                              ~ '&sslmode=disable') | to_json }}
+{% endfor %}
+
+collector_files:
+- {{ exporter_config_dir }}/spock.collector.yml

@@ -70,6 +70,13 @@ Default settings use TCP mode with a 30-minute client and server timeout, a
 The statistics dashboard listens on port 7000. Access the dashboard at
 `http://<haproxy-host>:7000/`.
 
+When `monitoring_enabled` is set, the statistics listener also serves
+Prometheus metrics at `http://<haproxy-host>:7000/metrics`, through HAProxy's
+built-in exporter. The role first checks that HAProxy was built with that
+exporter, and stops the run if it was not, because HAProxy rejects a
+configuration that uses it. See
+[Monitoring Configuration](../configuration/monitoring.md).
+
 The primary cluster listener binds to `proxy_port` (default: 5432) and uses
 HTTP health checks against the Patroni REST API on port 8008. HAProxy uses
 the `on-marked-down shutdown-sessions` option to close existing connections

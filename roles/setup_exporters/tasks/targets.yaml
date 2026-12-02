@@ -1,0 +1,73 @@
+---
+
+# Tell the operator where Prometheus can scrape the cluster, in the form of a
+# Prometheus file_sd file: one entry per endpoint, labelled with the cluster,
+# the zone, the host's group, and the exporter or service that serves it.
+#
+# The list is printed in the run's output and recorded with set_stats as well
+# as written to prometheus_targets_file. AWX keeps nothing the run writes on
+# its controller, but it keeps the output, and it keeps what set_stats records
+# as the job's artifacts, which later jobs in an AWX workflow can read.
+
+- name: Note the metrics endpoints this host serves
+  set_fact:
+    exporter_scrape_targets: >-
+      {%- set endpoints = [] %}
+      {%- for name in monitoring_exporters %}
+      {%-   set _ = endpoints.append({'exporter': name,
+                                      'port': exporter_ports[name] | int}) %}
+      {%- endfor %}
+      {%- if inventory_hostname in groups['pgedge'] and is_ha_cluster | bool %}
+      {%-   set _ = endpoints.append({'exporter': 'patroni',
+                                      'port': patroni_metrics_port | int}) %}
+      {%-   if patroni_dcs.type | default('etcd3') in ('etcd', 'etcd3') %}
+      {%-     set _ = endpoints.append({'exporter': 'etcd',
+                                        'port': etcd_metrics_port | int}) %}
+      {%-   endif %}
+      {%- endif %}
+      {%- if 'haproxy' in group_names %}
+      {%-   set _ = endpoints.append({'exporter': 'haproxy',
+                                      'port': haproxy_metrics_port | int}) %}
+      {%- endif %}
+      {%- if 'lakekeeper' in group_names %}
+      {%-   set _ = endpoints.append({'exporter': 'lakekeeper',
+                                      'port': lakekeeper_metrics_port | int}) %}
+      {%- endif %}
+      {%- set targets = [] %}
+      {%- for endpoint in endpoints %}
+      {%-   set _ = targets.append({
+                'targets': [inventory_hostname ~ ':' ~ endpoint.port],
+                'labels': {'cluster': cluster_name,
+                           'zone': zone | string,
+                           'group': exporter_host_group,
+                           'exporter': endpoint.exporter}}) %}
+      {%- endfor %}{{ targets }}
+
+- name: Gather the cluster's scrape targets
+  set_fact:
+    prometheus_targets: >-
+      {{ ansible_play_hosts | map('extract', hostvars)
+         | map(attribute='exporter_scrape_targets', default=[])
+         | flatten }}
+  run_once: true
+
+- name: Show the cluster's scrape targets
+  debug:
+    var: prometheus_targets
+  run_once: true
+
+- name: Record the cluster's scrape targets as job artifacts
+  set_stats:
+    data:
+      prometheus_targets: "{{ prometheus_targets }}"
+  run_once: true
+
+- name: Write the cluster's scrape targets for Prometheus
+  copy:
+    content: "{{ prometheus_targets | to_nice_json }}\n"
+    dest: "{{ prometheus_targets_file }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  when: prometheus_targets_file | length > 0
