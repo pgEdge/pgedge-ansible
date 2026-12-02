@@ -20,7 +20,7 @@
       {%- if inventory_hostname in groups['pgedge'] and is_ha_cluster | bool %}
       {%-   set _ = endpoints.append({'exporter': 'patroni',
                                       'port': patroni_metrics_port | int}) %}
-      {%-   if patroni_dcs.type | default('etcd3') in ('etcd', 'etcd3') %}
+      {%-   if patroni_dcs_managed | bool %}
       {%-     set _ = endpoints.append({'exporter': 'etcd',
                                         'port': etcd_metrics_port | int}) %}
       {%-   endif %}
@@ -33,12 +33,13 @@
       {%-   set _ = endpoints.append({'exporter': 'lakekeeper',
                                       'port': lakekeeper_metrics_port | int}) %}
       {%- endif %}
+      {%- set host_zone = '' if 'lakekeeper' in group_names else zone | string %}
       {%- set targets = [] %}
       {%- for endpoint in endpoints %}
       {%-   set _ = targets.append({
                 'targets': [inventory_hostname ~ ':' ~ endpoint.port],
                 'labels': {'cluster': cluster_name,
-                           'zone': zone | string,
+                           'zone': host_zone,
                            'group': exporter_host_group,
                            'exporter': endpoint.exporter}}) %}
       {%- endfor %}{{ targets }}

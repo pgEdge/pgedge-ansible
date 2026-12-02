@@ -12,11 +12,15 @@
 # whole configuration, so the run stops here rather than leave HAProxy unable
 # to start.
 
+# The package installs haproxy in /usr/sbin, which is on root's PATH but not
+# necessarily on the login user's.
+
 - name: Ask HAProxy which services it was built with
   command: haproxy -vv
   register: haproxy_build
   changed_when: false
   check_mode: false
+  become: true
   when: monitoring_enabled | bool
 
 - name: Ensure HAProxy can serve Prometheus metrics

@@ -17,6 +17,12 @@
     zones: >-
       {{ groups['pgedge'] | map('extract', hostvars) | map(attribute='zone')
          | unique | list }}
+    # role_config's patroni_dcs_managed, which this playbook does not load.
+    # patroni_dcs comes from the run's extra variables when the test uses
+    # another store.
+    etcd_managed: >-
+      {{ patroni_dcs.type | default('etcd3') in ('etcd', 'etcd3')
+         and patroni_dcs.parameters is not defined }}
 
   tasks:
 
@@ -130,24 +136,37 @@
         - pgbouncer_metrics.content is search('(?m)^pgbouncer_up 1$')
       when: pgbouncer_enabled | default(false) | bool
 
-    - name: Scrape Patroni and etcd
+    - name: Scrape Patroni
       uri:
-        url: "{{ item }}"
+        url: http://127.0.0.1:8008/metrics
         return_content: true
-      loop:
-      - http://127.0.0.1:8008/metrics
-      - http://127.0.0.1:2381/metrics
-      register: ha_metrics
+      register: patroni_metrics
       when: is_ha_cluster | default(false) | bool
 
-    - name: Assert Patroni and etcd report a healthy node
+    - name: Assert Patroni reports a healthy node
       assert:
         that:
-        - ha_metrics.results[0].content
+        - patroni_metrics.content
           is search('(?m)^patroni_postgres_running\{[^}]*\} 1$')
-        - ha_metrics.results[1].content
-          is search('(?m)^etcd_server_has_leader 1$')
       when: is_ha_cluster | default(false) | bool
+
+    # etcd runs on the nodes only when it is the collection's own store, as
+    # role_config's patroni_dcs_managed decides. This playbook does not load
+    # role_config, so it repeats the test. With Consul or an external etcd,
+    # nothing listens on the metrics port.
+
+    - name: Scrape etcd
+      uri:
+        url: http://127.0.0.1:2381/metrics
+        return_content: true
+      register: etcd_metrics
+      when: is_ha_cluster | default(false) | bool and etcd_managed | bool
+
+    - name: Assert etcd reports a healthy member
+      assert:
+        that:
+        - etcd_metrics.content is search('(?m)^etcd_server_has_leader 1$')
+      when: is_ha_cluster | default(false) | bool and etcd_managed | bool
 
   - name: Check HAProxy's metrics beside its statistics page
     when: inventory_hostname in groups['haproxy'] | default([])
@@ -176,6 +195,15 @@
 - hosts: localhost
   gather_facts: false
 
+  vars:
+    # The inventories set is_ha_cluster on the 'pgedge' group, which localhost
+    # is not in.
+    ha_cluster: >-
+      {{ hostvars[groups['pgedge'] | first].is_ha_cluster | default(false) | bool }}
+    etcd_managed: >-
+      {{ patroni_dcs.type | default('etcd3') in ('etcd', 'etcd3')
+         and patroni_dcs.parameters is not defined }}
+
   tasks:
 
   - name: Read the scrape targets the deployment wrote
@@ -193,6 +221,42 @@
         {{ prometheus_targets | selectattr('labels.exporter', 'equalto', 'node_exporter')
            | map(attribute='targets') | flatten
            | map('regex_replace', ':[0-9]+$', '') | list }}
+
+  # An etcd target on every pgEdge node of an HA cluster whose store is the
+  # collection's own etcd, and none otherwise: with Consul or an external etcd,
+  # a target would point at a port nothing listens on.
+
+  - name: Assert etcd is listed exactly where the collection runs it
+    assert:
+      that:
+      - etcd_hosts | sort == expected | sort
+      fail_msg: >-
+        Expected etcd targets on {{ expected }}; got {{ etcd_hosts }}.
+    vars:
+      etcd_hosts: >-
+        {{ prometheus_targets | selectattr('labels.exporter', 'equalto', 'etcd')
+           | map(attribute='targets') | flatten
+           | map('regex_replace', ':[0-9]+$', '') | list }}
+      expected: >-
+        {{ groups['pgedge'] if ha_cluster | bool and etcd_managed | bool
+           else [] }}
+
+  # The Lakekeeper host belongs to no zone, so its targets carry an empty zone
+  # label, which Prometheus treats as no label at all.
+
+  - name: Assert the Lakekeeper host's targets have no zone
+    assert:
+      that:
+      - lakekeeper_zones | length > 0
+      - lakekeeper_zones | reject('equalto', '') | list | length == 0
+      fail_msg: >-
+        The Lakekeeper host's targets are labelled with zones
+        {{ lakekeeper_zones }}.
+    vars:
+      lakekeeper_zones: >-
+        {{ prometheus_targets | selectattr('labels.group', 'equalto', 'lakekeeper')
+           | map(attribute='labels.zone') | list }}
+    when: groups['lakekeeper'] | default([]) | length > 0
 
   - name: Scrape every target from the controller
     uri:
