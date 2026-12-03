@@ -1,0 +1,36 @@
+---
+
+# Install the Prometheus exporters this host runs, which monitoring_exporters
+# in role_config names. No repository the collection uses packages them, so
+# each comes from its upstream release archive, the way install_etcd installs
+# etcd. A release is unpacked into a directory named for its version, so a host
+# that already has the release configured is left alone, and a changed version
+# is installed beside the old one. setup_exporters moves the exporter onto it
+# and removes the old one.
+
+# The exporters share one account, which owns no files and cannot log in.
+# setup_exporters runs every exporter as it except pgbouncer_exporter, which
+# has to reach pgBouncer's socket and runs as the pooler's own account.
+
+- name: Add the account the exporters run as
+  user:
+    name: "{{ monitor_user }}"
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+  become: true
+
+- name: Find the exporter releases this host already has
+  stat:
+    path: "{{ exporter_release_dirs[item] }}/{{ item }}"
+  loop: "{{ monitoring_exporters }}"
+  register: exporter_binaries
+  become: true
+
+- name: Install the exporter releases this host lacks
+  include_tasks: install.yaml
+  loop: >-
+    {{ exporter_binaries.results | rejectattr('stat.exists')
+       | map(attribute='item') | list }}
+  loop_control:
+    loop_var: exporter

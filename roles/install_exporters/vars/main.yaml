@@ -1,0 +1,11 @@
+---
+
+exporter_base_urls:
+  node_exporter: "{{ node_exporter_base_url }}"
+  postgres_exporter: "{{ postgres_exporter_base_url }}"
+  sql_exporter: "{{ sql_exporter_base_url }}"
+  pgbouncer_exporter: "{{ pgbouncer_exporter_base_url }}"
+
+# The archive upstream publishes for this host, named as its directory is.
+
+exporter_archive: "{{ exporter_release_dirs[exporter] | basename }}.tar.gz"

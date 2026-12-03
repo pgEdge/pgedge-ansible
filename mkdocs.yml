@@ -74,6 +74,7 @@ nav:
       - DCS Configuration: configuration/dcs.md
       - etcd Configuration: configuration/etcd.md
       - ColdFront Configuration: configuration/coldfront.md
+      - Monitoring Configuration: configuration/monitoring.md
   - Role Reference:
       - Role Overview: roles.md
       - role_config: roles/role_config.md
@@ -96,6 +97,8 @@ nav:
       - remove_zone: roles/remove_zone.md
       - recover_postgres: roles/recover_postgres.md
       - update_software: roles/update_software.md
+      - install_exporters: roles/install_exporters.md
+      - setup_exporters: roles/setup_exporters.md
       - install_lakekeeper: roles/install_lakekeeper.md
       - setup_lakekeeper: roles/setup_lakekeeper.md
       - install_coldfront: roles/install_coldfront.md

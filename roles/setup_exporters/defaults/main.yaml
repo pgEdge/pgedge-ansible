@@ -1,0 +1,30 @@
+---
+
+# The ports the exporters listen on, on every interface. These are each
+# exporter's registered default port.
+
+node_exporter_port: 9100
+postgres_exporter_port: 9187
+sql_exporter_port: 9399
+pgbouncer_exporter_port: 9127
+
+# Extra command-line options for an exporter, keyed by its name, such as
+# enabling a collector node_exporter leaves off:
+#
+#   exporter_extra_args:
+#     node_exporter:
+#     - --collector.systemd
+
+exporter_extra_args: {}
+
+# The exporters' configuration files and the systemd units that run them.
+
+exporter_config_dir: /etc/prometheus-exporters
+
+# Where the run writes the cluster's scrape targets on the controller, as a
+# Prometheus file_sd file. Empty writes no file. The targets are also printed
+# in the run's output, and recorded with set_stats, which AWX keeps as the
+# job's artifacts; that matters where the controller keeps nothing between
+# runs, as AWX's does not.
+
+prometheus_targets_file: "{{ playbook_dir }}/prometheus-targets.json"

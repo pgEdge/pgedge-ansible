@@ -5,6 +5,11 @@ all:
     debug_pgedge: false
     disable_selinux: false
     manage_host_file: false
+    # Prometheus exporters on every host, and the metrics endpoints HAProxy and
+    # etcd serve themselves. On 'all', as the collection asks, because the proxy
+    # and backup hosts read it too. tests/verify/verify-monitoring.yml scrapes
+    # each endpoint.
+    monitoring_enabled: true
     # Set on 'all' rather than on 'pgedge', because the backup servers render
     # the same repository configuration and have to arrive at the same value.
     # A repository whose nodes and server disagree about the cipher is one

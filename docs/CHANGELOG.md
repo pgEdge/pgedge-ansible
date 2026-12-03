@@ -12,6 +12,13 @@ in full.
 
 ### Added
 
+- New `install_exporters` and `setup_exporters` roles deploy Prometheus
+  exporters when `monitoring_enabled` is set on `all`: `node_exporter` on
+  every host, and `postgres_exporter`, `sql_exporter` for Spock and
+  `pgbouncer_exporter` on the pgEdge nodes. HAProxy and etcd serve their own
+  metrics, and each run lists the cluster's scrape targets. The sample
+  playbooks run both roles after `finalize_backrest`. (EE-5)
+
 ### Changed
 
 ### Fixed

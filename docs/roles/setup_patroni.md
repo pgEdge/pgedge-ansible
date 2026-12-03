@@ -121,7 +121,10 @@ The role performs the following steps:
    reloads, and the file's local settings, such as the `pg_hba` rules, never
    pass through the zone's configuration store. The reload has Patroni
    rewrite `pg_hba.conf` and reload Postgres, so a database added to
-   `db_names` is open to the other zones' subscriptions.
+   `db_names` is open to the other zones' subscriptions. When
+   `monitoring_enabled` is set, the `pg_hba` rules also admit the
+   `monitor_user` account over the socket by peer authentication, for the
+   Prometheus exporters.
 7. Wait for the zone's leader to reach a running state (up to 30 retries with
    a 10-second delay between attempts). The leader is whichever node Patroni
    reports, which after a failover is not the zone's first node.

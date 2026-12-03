@@ -19,6 +19,9 @@ listen stats
     bind *:7000
     stats enable
     stats uri /
+{% if monitoring_enabled | bool %}
+    http-request use-service prometheus-exporter if { path /metrics }
+{% endif %}
 
 listen pg-cluster
     bind *:{{ proxy_port }}

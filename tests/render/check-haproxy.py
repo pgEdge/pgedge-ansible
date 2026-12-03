@@ -15,6 +15,10 @@ role_config's own vars, off nothing but pgbouncer_enabled in hostvars -- so
 these fixtures also pin the rule that makes pooling cluster-wide: the pooled
 listener carries the same servers as the direct one, never a subset.
 
+Monitoring is additive in the same way, so both of those fixtures render with
+monitoring_enabled unset, and a third holds the pooled output with it set: the
+statistics listener also serves Prometheus metrics, and nothing else changes.
+
 Usage:
     python3 tests/render/check-haproxy.py            # check, exit 1 on drift
     python3 tests/render/check-haproxy.py --update   # re-baseline the fixtures
@@ -52,8 +56,9 @@ FIXTURES = HERE / "expected"
 NODES = ["192.168.6.10", "192.168.6.11", "192.168.6.12"]
 
 CASES = {
-    "haproxy-unpooled.cfg": False,
-    "haproxy-pooled.cfg": True,
+    "haproxy-unpooled.cfg": (False, False),
+    "haproxy-pooled.cfg": (True, False),
+    "haproxy-monitored.cfg": (True, True),
 }
 
 env = Environment(trim_blocks=True, keep_trailing_newline=True,
@@ -99,7 +104,7 @@ def evaluate(expression, context):
         return rendered
 
 
-def context_for(pooled):
+def context_for(pooled, monitored):
     """Everything setup_haproxy would have in scope, from the roles themselves.
 
     Reading the roles rather than restating them is deliberate: a change to the
@@ -126,6 +131,7 @@ def context_for(pooled):
         "pooler_port": shared["pooler_port"],
         "pgbouncer_port": shared["pgbouncer_port"],
         "pgbouncer_max_client_conn": shared["pgbouncer_max_client_conn"],
+        "monitoring_enabled": monitored,
     }
 
     # Derived exactly as role_config derives them: whether the cluster pools is
@@ -149,8 +155,9 @@ def context_for(pooled):
     return context
 
 
-def render(pooled):
-    return env.from_string(TEMPLATE.read_text()).render(context_for(pooled))
+def render(pooled, monitored):
+    return env.from_string(TEMPLATE.read_text()).render(
+        context_for(pooled, monitored))
 
 
 def main():
@@ -160,9 +167,14 @@ def main():
     args = parser.parse_args()
 
     failures = 0
-    for name, pooled in CASES.items():
+    for name, (pooled, monitored) in CASES.items():
         fixture = FIXTURES / name
-        rendered = render(pooled)
+        rendered = render(pooled, monitored)
+
+        if not fixture.exists() and not args.update:
+            failures += 1
+            print(f"MISSING  {fixture.relative_to(REPO)}")
+            continue
 
         if args.update:
             fixture.write_text(rendered)

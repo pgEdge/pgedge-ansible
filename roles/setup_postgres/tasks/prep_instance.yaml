@@ -94,6 +94,21 @@
     become: true
     become_user: postgres
 
+  # The Prometheus exporters run as an account named for their role, so peer
+  # authentication over the socket admits them without a password.
+
+  - name: Ensure local peer access for the monitoring user
+    community.postgresql.postgresql_pg_hba:
+      dest: "{{ pg_config_dir }}/pg_hba.conf"
+      contype: local
+      users: "{{ monitor_user }}"
+      databases: "{{ (db_names + ['postgres']) | join(',') }}"
+      method: peer
+    changed_when: false
+    become: true
+    become_user: postgres
+    when: monitoring_enabled | bool
+
   - name: Allow localhost connections from any user
     community.postgresql.postgresql_pg_hba:
       dest: "{{ pg_config_dir }}/pg_hba.conf"

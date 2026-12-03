@@ -219,7 +219,7 @@ def replica_from_backup(e, requested, backups):
 
 
 def context(e, os_family, backups, replica, hosts_with_facts,
-            pg_parameters=None):
+            pg_parameters=None, monitoring=False):
     """The template's variables. 'replica' is the inventory's
     patroni_replica_from_backup; what the template sees is derived from it,
     as the Postgres parameters are from 'pg_parameters'."""
@@ -249,6 +249,7 @@ def context(e, os_family, backups, replica, hosts_with_facts,
         proxy_node="", custom_hba_rules=[], backup_host="",
         pgedge_user="pgedge", db_user="admin", replication_user="replicator",
         backup_user="backrest", db_password="p", replication_password="p",
+        monitoring_enabled=monitoring, monitor_user="pgedge_monitor",
         pg_user_parameters=layers["pg_user_parameters"],
         pg_effective_parameters=layers["pg_effective_parameters"])
 
@@ -649,6 +650,29 @@ def check_sizing():
     return failures
 
 
+def check_monitoring_hba(e, template):
+    """With monitoring on, and only then, the exporters' role is admitted over
+    the socket by peer authentication, to the databases they read.
+    """
+    rule = "local demo,postgres pgedge_monitor peer"
+    failures = []
+    for monitoring in (False, True):
+        doc = yaml.safe_load(template.render(**context(
+            e, "RedHat", True, False, set(PGEDGE + HAPROXY + BACKUP),
+            monitoring=monitoring)))
+        present = rule in doc["postgresql"]["pg_hba"]
+        label = "on" if monitoring else "off"
+        if present == monitoring:
+            print(f"ok       monitoring {label}: exporter HBA rule "
+                  f"{'present' if present else 'absent'}")
+        else:
+            print(f"FAIL     monitoring {label}: exporter HBA rule "
+                  f"{'present' if present else 'absent'}")
+            failures.append(f"with monitoring_enabled {label}, pg_hba "
+                            f"{'has' if present else 'lacks'} '{rule}'")
+    return failures
+
+
 def check_missing_facts(e, template):
     """A playbook whose plays are all 'pgedge' has no facts for the proxy and
     backup hosts. The template must not render against that, and this asserts
@@ -958,6 +982,7 @@ def main():
     print()
     failures += check_sizing()
     print()
+    failures += check_monitoring_hba(e, template)
     failures += check_missing_facts(e, template)
     failures += check_replica_script(
         e, e.get_template("pgbackrest_replica.sh.j2"))
