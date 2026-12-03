@@ -4,6 +4,9 @@
 # exporter is restarted only when its configuration or its unit changed, and a
 # new release changes the unit, which names the release's directory.
 
+# A secret file, such as pgbouncer_exporter's, holds a password, which --diff
+# would otherwise print when the file is created or the password changes.
+
 - name: Write the {{ exporter }} configuration
   template:
     src: "{{ item.name }}.j2"
@@ -15,6 +18,8 @@
   loop_control:
     label: "{{ item.name }}"
   register: exporter_config
+  diff: "{{ not (item.secret | default(false)) }}"
+  no_log: "{{ item.secret | default(false) }}"
   become: true
 
 - name: Install the {{ exporter }} service

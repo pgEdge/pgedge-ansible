@@ -100,7 +100,8 @@ Each host notes the endpoints it serves: its exporters, Patroni and etcd on an
 HA pgEdge node, HAProxy's statistics listener on a proxy host, and Lakekeeper's
 metrics port on a Lakekeeper host. The role then gathers the endpoints of
 every host in the play into one list in the format of Prometheus's file-based
-service discovery. See
+service discovery. The role publishes nothing when a host in the play has
+failed, so a failed run cannot drop that host's endpoints from the list. See
 [Scrape Targets](../configuration/monitoring.md#scrape-targets).
 
 ## Usage Examples

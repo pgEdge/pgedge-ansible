@@ -44,6 +44,21 @@
                            'exporter': endpoint.exporter}}) %}
       {%- endfor %}{{ targets }}
 
+# A host that failed, in this play or an earlier one, has no targets here.
+# Publishing what the others found would drop its endpoints from the file
+# Prometheus reads, so the run stops before that and leaves the last complete
+# list in place for a run that succeeds everywhere to replace.
+
+- name: Confirm every host of the play has its scrape targets
+  assert:
+    that: ansible_play_hosts | length == ansible_play_hosts_all | length
+    fail_msg: >-
+      Not publishing the scrape targets, because these hosts failed before
+      reporting theirs:
+      {{ ansible_play_hosts_all | difference(ansible_play_hosts) | join(', ') }}
+    quiet: true
+  run_once: true
+
 - name: Gather the cluster's scrape targets
   set_fact:
     prometheus_targets: >-

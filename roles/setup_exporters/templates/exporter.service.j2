@@ -1,5 +1,18 @@
 {% set service = exporter_services[exporter] %}
 {% set args = service.args + exporter_extra_args.get(exporter, []) %}
+{#- Each argument reaches the exporter as one argument, whatever it holds.
+    systemd expands % specifiers and $ variables anywhere on the line, so those
+    are doubled, and an argument with anything but plain characters is
+    double-quoted, with its backslashes and double quotes escaped. One without,
+    as every built-in argument is, renders as written. #}
+{% macro systemd_arg(arg) -%}
+{%- set word = arg | string | replace('%', '%%') | replace('$', '$$') -%}
+{%- if word is match('^[A-Za-z0-9_./:=,+@%$-]+$') -%}
+{{ word }}
+{%- else -%}
+"{{ word | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{%- endif -%}
+{%- endmacro %}
 # Written by the pgedge.platform collection's setup_exporters role.
 
 [Unit]
@@ -15,7 +28,7 @@ Environment="{{ name }}={{ value }}"
 {% if service.env_file is defined %}
 EnvironmentFile={{ exporter_config_dir }}/{{ service.env_file }}
 {% endif %}
-ExecStart={{ exporter_release_dirs[exporter] }}/{{ exporter }}{% for arg in args %} {{ arg }}{% endfor %}
+ExecStart={{ exporter_release_dirs[exporter] }}/{{ exporter }}{% for arg in args %} {{ systemd_arg(arg) }}{% endfor %}
 
 Restart=always
 RestartSec=10s

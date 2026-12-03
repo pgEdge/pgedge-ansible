@@ -48,12 +48,12 @@ read its new configuration, which drops the connections it holds.
 Every run that sets up the exporters lists the cluster's endpoints as
 Prometheus scrape targets, in the format of Prometheus's
 [file-based service discovery](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#file_sd_config).
-Each target carries four labels:
+Each target carries four labels, with the exception of Lakekeeper targets:
 
 | Label | Value |
 |-------|-------|
 | `cluster` | The cluster's `cluster_name`. |
-| `zone` | The host's zone. |
+| `zone` | The host's zone. Empty for Lakekeeper hosts, which do not have a `zone`. |
 | `group` | The host's inventory group: `pgedge`, `haproxy`, `backup` or `lakekeeper`. |
 | `exporter` | The exporter or service serving the endpoint, as named in the table above. |
 
@@ -65,6 +65,11 @@ The run publishes the list in three ways:
   this as the job's artifacts, which a later job in an AWX workflow can read.
 - The run writes it on the controller to `prometheus_targets_file`, beside the
   playbook by default.
+
+The run publishes the list only when every host in the play reached this
+step. When a host fails earlier in the run, the run stops before publishing,
+and the file keeps the last complete list. Without this check, the list would
+omit the failed host's endpoints, and Prometheus would stop scraping them.
 
 AWX discards anything a job writes on its controller, so the file is of no use
 there. Read the targets from the job output or artifacts instead, and set
@@ -234,7 +239,10 @@ run then restarts the exporter on the new release and removes the old one.
 - Type: Dictionary
 - Default: `{}`
 - Description: This parameter adds command-line options to an exporter, keyed
-  by the exporter's name.
+  by the exporter's name. Each entry reaches the exporter as one argument,
+  exactly as written, including any spaces, quotes, `$` or `%`. The role
+  quotes and escapes each entry for systemd, so do not add shell or systemd
+  quoting.
 
 In the following example, the inventory turns on `node_exporter`'s systemd
 collector:
