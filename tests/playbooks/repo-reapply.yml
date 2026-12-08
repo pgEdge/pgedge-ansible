@@ -7,7 +7,7 @@
 # The caller checks the recap, the way tests/check-idempotence.sh does for the
 # whole deployment.
 
-- hosts: pgedge:backup
+- hosts: pgedge:backup:ai_dba_workbench
   any_errors_fatal: true
 
   collections:
