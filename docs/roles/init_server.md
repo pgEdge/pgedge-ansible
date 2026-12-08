@@ -50,6 +50,9 @@ This role uses the following parameters from the inventory file:
 | `pg_home` | Home directory path for the postgres OS user. |
 | `backup_repo_path` | Home directory path for the backup OS user. |
 | `backup_repo_user` | Username for the backup system account. |
+| `ssh_key_type` | SSH key type for both users in SSH mode (default: `ecdsa`). |
+| `ssh_key_bits` | SSH key size in bits (default: 384 for ECDSA, 4096 for RSA). |
+| `strict_ssh_keys` | Record the old keys `setup_backrest` removes (default: `true`). |
 
 See the [Configuration Reference](../configuration.md) for a complete list
 of available parameters.
@@ -141,11 +144,10 @@ inventory hosts:
 
 | File | New / Modified | Explanation |
 |------|----------------|-------------|
-| `{{ pg_home }}/.ssh/id_ed25519` | New | SSH private key for the postgres OS user. |
-| `{{ pg_home }}/.ssh/id_ed25519.pub` | New | SSH public key for the postgres OS user. |
-| `{{ pg_home }}/.ssh/authorized_keys` | New | Authorized keys file for SSH access. |
-| `{{ backup_repo_path }}/.ssh/id_ed25519` | New | SSH private key for the backup OS user. |
-| `{{ backup_repo_path }}/.ssh/authorized_keys` | New | Authorized keys file for backup user SSH access. |
+| `{{ pg_home }}/.ssh/id_<ssh_key_type>` | New | SSH private key for the postgres OS user, `id_ecdsa` by default. |
+| `{{ pg_home }}/.ssh/id_<ssh_key_type>.pub` | New | SSH public key for the postgres OS user. |
+| `{{ backup_repo_path }}/.ssh/id_<ssh_key_type>` | New | SSH private key for the backup OS user, `id_ecdsa` by default. |
+| `{{ backup_repo_path }}/.ssh/id_<ssh_key_type>.pub` | New | SSH public key for the backup OS user. |
 | `/etc/hosts` | Modified | Updated with cluster node entries. |
 | `/etc/systemd/logind.conf.d/50-pgedge.conf` | New | Disables `RemoveIPC` to prevent shared memory disruption. |
 | `/etc/security/limits.conf` | Modified | Configures PAM to allow unlimited core files. |

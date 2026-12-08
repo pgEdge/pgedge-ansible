@@ -96,6 +96,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+SSH_KEY="$SCRIPT_DIR/.ssh/id_ecdsa"
 cd "$PROJECT_DIR"
 
 TOPOLOGY="${1:-}"
@@ -281,7 +282,7 @@ wait_for_copy() {
 # Run SQL as postgres on a host of the inventory, by address.
 psql_on() {
   local host="$1" db="$2" sql="$3"
-  ssh -i "$SCRIPT_DIR/.ssh/id_ed25519" -o StrictHostKeyChecking=no \
+  ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no \
     -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR \
     ansible@"$host" \
     "cd /tmp && sudo -u postgres psql -X -d $db -v ON_ERROR_STOP=1 -t -A -c \"$sql\""
@@ -290,7 +291,7 @@ psql_on() {
 on_host() {
   local host="$1"
   shift
-  ssh -i "$SCRIPT_DIR/.ssh/id_ed25519" -o StrictHostKeyChecking=no \
+  ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no \
     -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR \
     ansible@"$host" "$@"
 }

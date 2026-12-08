@@ -92,7 +92,7 @@ INVENTORY="$SCRIPT_DIR/inventories/${SCENARIO}.yml"
 DEPLOY_DIR="${DEPLOY_PLAYBOOK_DIR:-$PROJECT_DIR/sample-playbooks/${SCENARIO}}"
 RECOVER_DIR="$PROJECT_DIR/sample-playbooks/${SCENARIO}-recover"
 WIPE_PLAYBOOK="$PROJECT_DIR/sample-playbooks/wipe-cluster/playbook.yaml"
-KEY="$SCRIPT_DIR/.ssh/id_ed25519"
+KEY="$SCRIPT_DIR/.ssh/id_ecdsa"
 
 # What the cluster was before the wipe, written by the seed and read by the
 # verification: each zone's system identifier and timeline, and a targeted

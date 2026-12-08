@@ -8,17 +8,88 @@
   become: true
   become_user: "{{ os_user }}"
 
+# A key already at this path is kept when it matches ssh_key_type and
+# ssh_key_size, and replaced when it does not, so changing ssh_key_bits gives
+# the user a new key rather than leaving the old size in place. Ed25519 keys have
+# one size, so none is passed for them.
+
 - name: Create an SSH key for this server if it doesn't already have one
   openssh_keypair:
-    path: "{{ os_home }}/.ssh/id_ed25519"
-    type: ed25519
+    path: "{{ os_home }}/.ssh/{{ ssh_key_file }}"
+    type: "{{ ssh_key_type }}"
+    size: "{{ omit if ssh_key_type == 'ed25519' else ssh_key_size | int }}"
   become: true
   become_user: "{{ os_user }}"
 
 - name: Retrieve this server's SSH public key
   fetch:
-    src: "{{ os_home }}/.ssh/id_ed25519.pub"
+    src: "{{ os_home }}/.ssh/{{ ssh_key_file }}.pub"
     dest: "host-keys/{{ inventory_hostname }}"
     flat: yes
   become: true
   become_user: "{{ os_user }}"
+
+# The host keys sshd presents, which setup_backrest pins in the known_hosts of
+# the hosts that connect here. Not the gathered facts: those list every key file
+# in /etc/ssh, and a site that disables a type in sshd usually leaves its file
+# behind. A key sshd never presents is worse than useless in known_hosts, since
+# ssh's UpdateHostKeys removes it after the first connection, and the next run
+# adds it back and reports a change. sshd -T prints the HostKey paths sshd
+# uses, in its own order, and ssh-keygen gives the public half of each.
+#
+# Where sshd -T fails, as it can on a host whose sshd is not the one Ansible
+# reached, nothing is recorded, and setup_backrest falls back on the facts.
+
+- name: Read the SSH host keys sshd presents
+  shell: |
+    set -o pipefail
+    /usr/sbin/sshd -T | awk '$1 == "hostkey" { print $2 }' |
+      while read -r key; do
+        ssh-keygen -y -f "$key" | awk '{ print $1, $2 }'
+      done
+  args:
+    executable: /bin/bash
+  register: ssh_host_keys_read
+  changed_when: false
+  failed_when: false
+  become: true
+
+- name: Remember the SSH host keys sshd presents
+  set_fact:
+    ssh_host_keys_offered: >-
+      {{ ssh_host_keys_read.stdout_lines | select | list
+         if ssh_host_keys_read.rc | default(1) == 0 else [] }}
+
+# A key the collection created before its authorized_keys entries carried a
+# marker can only be recognized by its contents, so the public half of each one
+# still on this host is read and kept for setup_backrest, which removes it from
+# the hosts that authorized it. A file with the current key's name is the
+# current key, whatever it once was, and is never read as an old one.
+
+- name: Find SSH keys this server was given before the current one
+  stat:
+    path: "{{ os_home }}/.ssh/{{ item }}.pub"
+  loop: "{{ ssh_legacy_key_files | reject('eq', ssh_key_file) | list }}"
+  register: ssh_legacy_key_stat
+  become: true
+  become_user: "{{ os_user }}"
+  when: strict_ssh_keys | bool
+
+- name: Read SSH keys this server was given before the current one
+  slurp:
+    src: "{{ item.stat.path }}"
+  loop: "{{ ssh_legacy_key_stat.results | default([]) | selectattr('stat', 'defined')
+            | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.stat.path }}"
+  register: ssh_legacy_key_read
+  become: true
+  become_user: "{{ os_user }}"
+  when: strict_ssh_keys | bool
+
+- name: Remember SSH keys this server was given before the current one
+  set_fact:
+    ssh_stale_public_keys: >-
+      {{ ssh_legacy_key_read.results | default([])
+         | selectattr('content', 'defined') | map(attribute='content')
+         | map('b64decode') | map('trim') | list }}

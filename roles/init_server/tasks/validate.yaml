@@ -182,6 +182,29 @@
   - backup_type == 's3'
   - inventory_hostname in (groups.pgedge | default([]))
 
+# The SSH key an SSH-mode repository connects with. A type or size ssh-keygen
+# cannot create fails partway through the first run, and an RSA key below 3072
+# bits is one current guidance no longer accepts, so neither gets that far.
+# Asked of each host that is given a key, and of no other: the setting only
+# applies where an SSH repository is used.
+
+- name: Ensure the SSH key type and size are ones this collection creates
+  assert:
+    that:
+    - ssh_key_type in ('ecdsa', 'rsa', 'ed25519')
+    - ssh_key_type == 'ed25519' or ssh_key_size | string is match('^[0-9]+$')
+    - ssh_key_type != 'ecdsa' or ssh_key_size | int in (256, 384, 521)
+    - ssh_key_type != 'rsa' or ssh_key_size | int >= 3072
+    fail_msg: >-
+      ssh_key_type is "{{ ssh_key_type }}" and ssh_key_bits is
+      "{{ ssh_key_bits }}". The type must be ecdsa, rsa or ed25519. An ECDSA
+      key is 256, 384 or 521 bits, and an RSA key at least 3072. Leave
+      ssh_key_bits empty for the type's default: 384 for ECDSA, 4096 for RSA.
+  when:
+  - backup_type == 'ssh'
+  - inventory_hostname in (groups.pgedge | default([])) or
+    inventory_hostname in (groups.backup | default([]))
+
 # These roles simply won't work on anything but RHEL / Debian systems right
 # now. There may be workarounds, but for now it's best to fail early.
 

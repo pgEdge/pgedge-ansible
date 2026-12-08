@@ -30,8 +30,21 @@ sudo tail -f /var/log/pgbackrest/*.log
 sudo -u postgres ssh backup-server
 ```
 
-Verify that the public key in `~postgres/.ssh/id_rsa.pub` on the Postgres
-node appears in the `authorized_keys` file on the backup server.
+Verify that the public key in `~postgres/.ssh/id_<ssh_key_type>.pub` on the
+Postgres node, `id_ecdsa.pub` by default, appears in the `authorized_keys` file
+on the backup server. The collection's entry ends with the comment
+`pgedge-ansible:<node>`.
+
+If the connection fails with `Host key verification failed`, compare the host
+key types `sshd` offers with the ones in the user's `known_hosts`:
+
+```bash
+ssh-keyscan backup-server
+sudo -u postgres ssh-keygen -F backup-server
+```
+
+The deployment records the host keys `sshd` presents when the playbook runs.
+Run the playbook again after changing the host keys `sshd` offers.
 
 ## S3 Connection Fails
 

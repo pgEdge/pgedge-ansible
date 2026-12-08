@@ -51,6 +51,14 @@ COPY authorized_keys /home/ansible/.ssh/authorized_keys
 RUN chown ansible:ansible /home/ansible/.ssh/authorized_keys && \
     chmod 600 /home/ansible/.ssh/authorized_keys
 
+# sshd presents only its ECDSA and RSA host keys, as at a site that follows
+# guidance naming P-384 and RSA and not Curve25519. The Ed25519 key's file stays
+# behind, as it usually does at such a site, so the deployment sees a key sshd
+# never offers and has to pin the ones it does.
+RUN mkdir -p /etc/ssh/sshd_config.d && printf '%s\n' \
+    'HostKey /etc/ssh/ssh_host_ecdsa_key' \
+    'HostKey /etc/ssh/ssh_host_rsa_key' > /etc/ssh/sshd_config.d/10-host-keys.conf
+
 RUN ssh-keygen -A && systemctl enable sshd
 
 CMD ["/usr/sbin/init"]

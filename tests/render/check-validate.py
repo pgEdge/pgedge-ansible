@@ -6,7 +6,8 @@ would break the cluster, and an HA zone whose nodes disagree on them. It also
 refuses ColdFront where its settings could not work: without a catalog or a
 complete object store, on a Postgres release it has no packages for, or on an
 HA cluster, and a Lakekeeper host with the default catalog password, colliding
-ports, or a place in the pgedge group as well. It refuses a package repository
+ports, or a place in the pgedge group as well. It refuses an SSH key of a
+type or size the collection cannot or will not create. It refuses a package repository
 of the site's own that install_repos would misread: a layout it does not know,
 a repo_url that is not a URL, a repo_gpg_key with no repo_url to go with it,
 or a mirror asked for a tier it does not carry. The settings ColdFront depends
@@ -306,6 +307,27 @@ CASES = [
      {"n1": {**SIMPLE, "zone": 1, "repo_url": "https://mirror.example.internal",
              "repo_layout": "mirror", "repo_name": "daily"}},
      False, ["mirrors only", "the release tier"]),
+    ("SSH keys of each type at sizes ssh-keygen and the guidance accept",
+     {"n1": {**SIMPLE, "zone": 1},
+      "n2": {**SIMPLE, "zone": 2, "ssh_key_type": "ecdsa", "ssh_key_bits": 521},
+      "n3": {**SIMPLE, "zone": 3, "ssh_key_type": "rsa"},
+      "n4": {**SIMPLE, "zone": 4, "ssh_key_type": "rsa", "ssh_key_bits": 3072},
+      "n5": {**SIMPLE, "zone": 5, "ssh_key_type": "ed25519"}},
+     True, []),
+    ("an SSH key type the collection does not create",
+     {"n1": {**SIMPLE, "zone": 1, "ssh_key_type": "dsa"}},
+     False, ['ssh_key_type is "dsa"', "ecdsa, rsa or ed25519"]),
+    ("an ECDSA key of a size with no curve",
+     {"n1": {**SIMPLE, "zone": 1, "ssh_key_bits": 512}},
+     False, ['"512"',
+             "256, 384 or 521 bits"]),
+    ("an RSA key below 3072 bits",
+     {"n1": {**SIMPLE, "zone": 1, "ssh_key_type": "rsa", "ssh_key_bits": 2048}},
+     False, ['"2048"', "at least 3072"]),
+    ("an SSH key size that is not a number",
+     {"n1": {**SIMPLE, "zone": 1, "ssh_key_type": "rsa",
+             "ssh_key_bits": "4k"}},
+     False, ['"4k"']),
 ]
 
 

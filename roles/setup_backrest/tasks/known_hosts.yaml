@@ -1,0 +1,79 @@
+---
+
+# Pins the SSH host keys of known_hosts_targets in the known_hosts file of
+# known_hosts_user, so an SSH-mode repository connects without a prompt.
+#
+# The keys pinned are the ones each target's sshd presents, which init_server
+# read on the target with sshd -T. A site may disable some types in sshd,
+# Ed25519 among them where it follows guidance that names only P-384 and RSA,
+# and the file of a disabled key usually stays behind. Pinning only Ed25519
+# pinned a key sshd never presents, and an ssh client that finds only a
+# different type known refuses the connection in batch mode. Pinning every key
+# file is no better: ssh's UpdateHostKeys removes a key the server did not
+# present after the first connection, so each run would add it back.
+#
+# Where init_server could not read them, the target's gathered facts stand in,
+# every key file by type. Only a host outside the inventory is scanned, with
+# the scan's lines sorted. Handing known_hosts every key a scan returned, in
+# the order they arrived, made the result change from one scan to the next.
+#
+# known_hosts takes one key per call and keeps keys of different types side by
+# side, so each key is its own call. The keys are kept as JSON: a set_fact that
+# builds a list with statements, as this one must, gives back a string.
+
+- name: Gather the SSH host keys of {{ known_hosts_label }}
+  set_fact:
+    known_host_keys: >-
+      {%- set ns = namespace(lines=[]) -%}
+      {%- for host in known_hosts_targets -%}
+        {%- set target = hostvars[host] | default({}) -%}
+        {%- set facts = target.ansible_facts | default({}) -%}
+        {%- set found = namespace(lines=[]) -%}
+        {%- for key in target.ssh_host_keys_offered | default([]) -%}
+          {%- set found.lines = found.lines + [host ~ ' ' ~ key] -%}
+        {%- endfor -%}
+        {%- set from_facts = not found.lines -%}
+        {%- for type in ['ecdsa', 'ed25519', 'rsa'] if from_facts -%}
+          {%- set fact = 'ssh_host_key_' ~ type ~ '_public' -%}
+          {%- if facts[fact] | default('') -%}
+            {%- set found.lines = found.lines + [host ~ ' ' ~ facts[fact ~ '_keytype']
+                                                 ~ ' ' ~ facts[fact]] -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if not found.lines -%}
+          {%- set found.lines = lookup('pipe', 'ssh-keyscan -t ecdsa,ed25519,rsa '
+                                       ~ (host | quote) ~ " 2>/dev/null"
+                                       ~ " | grep -v '^#' | sort").splitlines() -%}
+        {%- endif -%}
+        {%- set ns.lines = ns.lines + found.lines -%}
+      {%- endfor -%}
+      {{ ns.lines | to_json }}
+
+# A host with no keys at all would leave nothing pinned, and the repository
+# would fail at its first connection with nothing to say why. A scan refused by
+# the target, or a name that does not resolve from here, is the usual cause.
+
+- name: Ensure every one of {{ known_hosts_label }} has an SSH host key
+  assert:
+    that:
+    - known_host_keys | from_json
+      | select('match', (item | regex_escape) ~ ' ') | list | length > 0
+    fail_msg: >-
+      No SSH host key was found for {{ item }}. It is not in the inventory, so
+      its keys were scanned for with ssh-keyscan from the Ansible controller,
+      and the scan returned none. Check that the controller can reach port 22
+      on {{ item }} under that name.
+    quiet: true
+  loop: "{{ known_hosts_targets }}"
+
+- name: Make sure {{ known_hosts_label }} are known SSH hosts
+  known_hosts:
+    name: "{{ item.split()[0] }}"
+    key: "{{ item }}"
+    state: present
+    hash_host: false
+  loop: "{{ known_host_keys | from_json }}"
+  loop_control:
+    label: "{{ item.split()[0:2] | join(' ') }}"
+  become: true
+  become_user: "{{ known_hosts_user }}"

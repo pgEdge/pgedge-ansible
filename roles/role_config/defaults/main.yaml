@@ -187,6 +187,37 @@ backup_repo_cipher_type: aes-256-cbc
 backup_repo_user: "{{ connection_user }}"
 backup_repo_path: "/home/{{ connection_user }}"
 
+# The SSH key each pgEdge node's postgres user and each backup server's
+# repository user is given, which an SSH-mode backup repository uses to move
+# files between them.
+#
+# ssh_key_type is ecdsa, rsa or ed25519. ECDSA is the default because current
+# NSA guidance names P-384 and RSA-3072 or larger, and not Curve25519, for
+# classical algorithms that remain in use. ssh_key_bits is the key's size, and
+# left empty it follows the type: 384 for ECDSA, 4096 for RSA. Ed25519 keys have
+# one size, so it is ignored for them. init_server refuses an ECDSA size other
+# than 256, 384 or 521, and an RSA size below 3072.
+#
+# Changing either one gives every such user a new key and authorizes it where
+# the old one was. A cluster deployed before ECDSA became the default has
+# Ed25519 keys, and keeps them by setting ssh_key_type to ed25519.
+
+ssh_key_type: ecdsa
+ssh_key_bits: ""
+
+# Whether the collection treats the SSH keys it manages as its own, and removes
+# what it no longer uses. With it on, a key the collection authorized that has
+# since been replaced -- by a change of ssh_key_type or ssh_key_bits -- is taken
+# out of every authorized_keys file it was added to, so the old key stops
+# granting access the moment the new one does. Entries the collection did not
+# add are never touched, and no private key is ever deleted.
+#
+# Turn it off where a site manages these files itself, or where the old key was
+# one the site created before the collection adopted it and is authorized
+# deliberately for other uses. See docs/configuration/backup.md.
+
+strict_ssh_keys: true
+
 # Whether Patroni rebuilds a replica from the backup repository instead of
 # streaming a fresh pg_basebackup from the zone's leader. Off by default, so an
 # existing cluster renders the replica configuration it already had. Turning it
