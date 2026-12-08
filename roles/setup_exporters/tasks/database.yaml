@@ -1,0 +1,71 @@
+---
+
+# Create the role the database exporters log in as, on each zone's primary,
+# from which Patroni's replicas get it as they get everything else.
+#
+# pg_monitor covers what postgres_exporter reads, but not Spock: in Spock 5 no
+# object in its schema is granted to anyone, so the role needs USAGE on the
+# schema and SELECT on the three relations the Spock collector reads, in every
+# database Spock runs in. sub_show_status(), the collector's other source, is
+# executable by everyone. USAGE also lets the role call Spock's management
+# functions, as Spock's own monitoring guidance notes; those still check the
+# caller's privileges themselves.
+#
+# Spock replicates DDL, and that includes CREATE ROLE and GRANT. Every zone's
+# primary does this for itself, so each statement here turns replication off
+# for its own session: otherwise the other zones receive a role and grants they
+# are also creating, and a role that already exists fails their apply. The
+# community.postgresql modules have no setting of their own for this, but
+# libpq reads PGOPTIONS for any connection.
+
+- name: Find the node that writes for this zone
+  include_role:
+    name: role_config
+    tasks_from: zone_primary
+
+- name: Create the monitoring role and grant it what the exporters read
+  when: inventory_hostname == zone_primary
+  become: true
+  become_user: postgres
+  environment:
+    PGOPTIONS: "-c spock.enable_ddl_replication=off"
+  block:
+
+  - name: Create the monitoring role
+    community.postgresql.postgresql_user:
+      name: "{{ monitor_user }}"
+      role_attr_flags: LOGIN
+      login_port: "{{ pg_port }}"
+      login_unix_socket: /var/run/postgresql
+
+  - name: Grant the monitoring role pg_monitor
+    community.postgresql.postgresql_membership:
+      group: pg_monitor
+      target_roles:
+      - "{{ monitor_user }}"
+      state: present
+      login_port: "{{ pg_port }}"
+      login_unix_socket: /var/run/postgresql
+
+  - name: Grant the monitoring role USAGE on the Spock schema
+    community.postgresql.postgresql_privs:
+      login_db: "{{ item }}"
+      type: schema
+      objs: spock
+      privs: USAGE
+      roles: "{{ monitor_user }}"
+      login_port: "{{ pg_port }}"
+      login_unix_socket: /var/run/postgresql
+    loop: "{{ db_names }}"
+
+  - name: Grant the monitoring role SELECT on what the Spock collector reads
+    community.postgresql.postgresql_privs:
+      login_db: "{{ item }}"
+      type: table
+      schema: spock
+      objs: lag_tracker,exception_log,resolutions
+      privs: SELECT
+      roles: "{{ monitor_user }}"
+      login_port: "{{ pg_port }}"
+      login_unix_socket: /var/run/postgresql
+    loop: "{{ db_names }}"

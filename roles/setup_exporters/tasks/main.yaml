@@ -1,0 +1,77 @@
+---
+
+# Run the Prometheus exporters install_exporters installed, and tell the
+# operator where Prometheus can scrape the cluster. Runs on every host of the
+# cluster, after the cluster is wired together, because the database exporters
+# read Spock's state, and their role has to be granted access to it in every
+# database Spock runs in.
+
+- name: Give the exporters a role on the cluster
+  include_tasks: database.yaml
+  when: inventory_hostname in groups['pgedge']
+
+- name: Ensure the exporter configuration directory exists
+  file:
+    path: "{{ exporter_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+# pgbouncer_exporter reaches pgBouncer's socket, and reads the pid file beside
+# it for the pooler's process metrics. On Debian both live in
+# /var/run/postgresql, which any account can search. RHEL's package creates
+# /run/pgbouncer 0700 through tmpfiles.d, so the exporter's account is given
+# search permission on that directory alone, by an ACL entry in a tmpfiles.d
+# file of its own, which systemd applies at every boot. The entry sets the ACL
+# mask itself: the package's entry sets the mode 0700 whenever tmpfiles runs,
+# and a computed mask would follow the mode's group bits down to nothing.
+# Search permission does not let the account list the directory, and the
+# pooler's HBA rules still decide what it may log in as.
+
+- name: Let the exporters' account reach pgBouncer's socket
+  when:
+  - "'pgbouncer_exporter' in monitoring_exporters"
+  - ansible_facts['os_family'] == 'RedHat'
+  block:
+
+  - name: Grant the exporters' account search on pgBouncer's socket directory
+    copy:
+      dest: /etc/tmpfiles.d/pgedge-pgbouncer-exporter.conf
+      owner: root
+      group: root
+      mode: "0644"
+      content: |
+        # Written by the pgedge.platform collection's setup_exporters role.
+        a+ {{ pgbouncer_socket_dir }} - - - - u:{{ monitor_user }}:x,m::x
+    register: socket_acl_file
+    become: true
+
+  - name: Read the ACL on pgBouncer's socket directory
+    command: getfacl --omit-header --absolute-names {{ pgbouncer_socket_dir }}
+    register: socket_acl
+    changed_when: false
+    become: true
+
+  # Applied whenever the entry is missing or masked, not only when the file
+  # changed, so a directory recreated since, or one the package's entry alone
+  # was applied to, gets it back on the next run. getfacl appends the effective
+  # permissions to an entry the mask restricts, so such an entry does not
+  # match here.
+
+  - name: Apply the ACL to pgBouncer's socket directory
+    command: systemd-tmpfiles --create /etc/tmpfiles.d/pgedge-pgbouncer-exporter.conf
+    when: >-
+      socket_acl_file is changed
+      or ('user:' ~ monitor_user ~ ':--x') not in socket_acl.stdout_lines
+    become: true
+
+- name: Run each exporter this host has
+  include_tasks: exporter.yaml
+  loop: "{{ monitoring_exporters }}"
+  loop_control:
+    loop_var: exporter
+
+- name: Publish the cluster's scrape targets
+  include_tasks: targets.yaml

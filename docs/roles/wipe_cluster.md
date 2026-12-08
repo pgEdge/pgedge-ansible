@@ -24,6 +24,8 @@ The role leaves the following alone:
 - Backup repositories, stanzas, archives and `pgbackrest.conf`.
 - Packages, package repositories and the unit files the install roles write.
 - HAProxy, which holds no state and is rewritten by `setup_haproxy`.
+- The Prometheus exporters, which hold no state. The database exporters report
+  Postgres as down until the cluster is rebuilt.
 
 ## Role Dependencies
 

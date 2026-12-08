@@ -16,6 +16,9 @@ initial-cluster-state: {{ 'existing' if etcd_join_cluster is defined else 'new' 
 initial-cluster-token: pgedge_cluster
 listen-client-urls: https://{{ ansible_default_ipv4.address }}:2379,https://127.0.0.1:2379
 listen-peer-urls: https://{{ ansible_default_ipv4.address }}:2380
+{% if monitoring_enabled | bool %}
+listen-metrics-urls: http://{{ ansible_default_ipv4.address }}:{{ etcd_metrics_port }},http://127.0.0.1:{{ etcd_metrics_port }}
+{% endif %}
 dial-timeout: 20s
 read-timeout: 20s
 write-timeout: 20s

@@ -1,0 +1,15 @@
+---
+
+# Where each exporter's release archive and its sha256sums.txt are fetched
+# from: the upstream GitHub releases by default. Point these at a copy of the
+# same files to install on a network with no route to GitHub. The checksum file
+# is always checked.
+
+node_exporter_base_url: >-
+  https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}
+postgres_exporter_base_url: >-
+  https://github.com/prometheus-community/postgres_exporter/releases/download/v{{ postgres_exporter_version }}
+sql_exporter_base_url: >-
+  https://github.com/burningalchemist/sql_exporter/releases/download/{{ sql_exporter_version }}
+pgbouncer_exporter_base_url: >-
+  https://github.com/prometheus-community/pgbouncer_exporter/releases/download/v{{ pgbouncer_exporter_version }}

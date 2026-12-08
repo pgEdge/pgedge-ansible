@@ -1,0 +1,47 @@
+---
+
+# Download, check and unpack one exporter's release, included once for each
+# release the host lacks. The archive is fetched into the login user's home,
+# as install_etcd fetches etcd's, and its checksum is read from the release's
+# sha256sums.txt, which lists every archive of the release.
+
+- name: Create temp work space if it doesn't exist
+  file:
+    path: "{{ ansible_user_dir }}/tmp"
+    state: directory
+    mode: "0700"
+
+- name: Download the {{ exporter }} release archive
+  get_url:
+    url: "{{ exporter_base_urls[exporter] }}/{{ exporter_archive }}"
+    dest: "{{ ansible_user_dir }}/tmp/{{ exporter_archive }}"
+    checksum: "sha256:{{ exporter_base_urls[exporter] }}/sha256sums.txt"
+    mode: "0600"
+
+- name: Ensure the exporter install directory exists
+  file:
+    path: "{{ exporter_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Unpack the {{ exporter }} release
+  unarchive:
+    src: "{{ ansible_user_dir }}/tmp/{{ exporter_archive }}"
+    dest: "{{ exporter_install_dir }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ exporter_release_dirs[exporter] }}/{{ exporter }}"
+  become: true
+
+# A system-wide umask can leave the unpacked binary unreadable to the account
+# the exporter runs as, as it can etcd's.
+
+- name: Make sure the {{ exporter }} binary is executable
+  file:
+    path: "{{ exporter_release_dirs[exporter] }}/{{ exporter }}"
+    mode: "0755"
+  become: true

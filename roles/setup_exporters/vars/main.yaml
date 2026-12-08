@@ -1,0 +1,80 @@
+---
+
+# What setup_exporters needs to run each exporter: the account, the options,
+# the environment, and the configuration files rendered from this role's
+# templates into exporter_config_dir.
+#
+# Every exporter runs as monitor_user, which holds no password anywhere.
+# postgres_exporter and sql_exporter connect over Postgres's socket as the role
+# of the same name, so peer authentication admits them. sql_exporter connects
+# to each database in db_names, because Spock keeps its state in every database
+# separately. Its URL form is the one its URL parser reads as a socket
+# directory and port.
+#
+# pgbouncer_exporter reads pgBouncer's admin console over pgBouncer's socket,
+# where setup_pgbouncer names monitor_user a stats user and admits it by peer
+# authentication. A stats user can read the console and change nothing, so the
+# exporter cannot reload, pause or stop the pooler, and does not run as the
+# pooler's account, which on Debian is postgres.
+
+exporter_services:
+  node_exporter:
+    user: "{{ monitor_user }}"
+    args:
+    - --web.listen-address=:{{ node_exporter_port }}
+    environment: {}
+    configs: []
+  postgres_exporter:
+    user: "{{ monitor_user }}"
+    args:
+    - --web.listen-address=:{{ postgres_exporter_port }}
+    environment:
+      DATA_SOURCE_NAME: >-
+        user={{ monitor_user }} host=/var/run/postgresql port={{ pg_port }}
+        dbname=postgres sslmode=disable
+    configs: []
+  sql_exporter:
+    user: "{{ monitor_user }}"
+    args:
+    - -config.file={{ exporter_config_dir }}/sql_exporter.yml
+    - -web.listen-address=:{{ sql_exporter_port }}
+    environment: {}
+    configs:
+    - name: sql_exporter.yml
+    - name: spock.collector.yml
+  pgbouncer_exporter:
+    user: "{{ monitor_user }}"
+    args:
+    - --pgBouncer.pid-file={{ pgbouncer_pid_file }}
+    - --web.listen-address=:{{ pgbouncer_exporter_port }}
+    environment:
+      PGBOUNCER_EXPORTER_CONNECTION_STRING: >-
+        user={{ monitor_user }} dbname=pgbouncer host={{ pgbouncer_socket_dir }}
+        port={{ pgbouncer_port }} sslmode=disable
+    configs: []
+
+# Each exporter runs as its own systemd service, named apart from any unit a
+# distribution package would install for the same exporter.
+
+exporter_unit: "pgedge-{{ exporter | replace('_', '-') }}"
+
+# The ports of the endpoints the other services serve themselves, which only
+# the scrape targets need: Patroni's REST API, and the statistics listener
+# setup_haproxy writes, which serves the metrics at /metrics.
+
+patroni_metrics_port: 8008
+haproxy_metrics_port: 7000
+
+# Which of the collection's groups a host belongs to, for the scrape targets'
+# labels. A host in none of them is labelled with no group.
+
+exporter_host_group: >-
+  {{ (['pgedge', 'haproxy', 'backup', 'lakekeeper']
+      | select('in', group_names) | list + [''])
+     | first }}
+
+exporter_ports:
+  node_exporter: "{{ node_exporter_port }}"
+  postgres_exporter: "{{ postgres_exporter_port }}"
+  sql_exporter: "{{ sql_exporter_port }}"
+  pgbouncer_exporter: "{{ pgbouncer_exporter_port }}"

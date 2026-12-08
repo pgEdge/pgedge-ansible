@@ -6,6 +6,33 @@
     state: directory
   become: true
 
+# With monitoring on, the statistics listener also serves Prometheus metrics
+# through HAProxy's built-in exporter. That exporter is a build option, which
+# the distributions' packages turn on, but a build without it rejects the
+# whole configuration, so the run stops here rather than leave HAProxy unable
+# to start.
+
+# The package installs haproxy in /usr/sbin, which is on root's PATH but not
+# necessarily on the login user's.
+
+- name: Ask HAProxy which services it was built with
+  command: haproxy -vv
+  register: haproxy_build
+  changed_when: false
+  check_mode: false
+  become: true
+  when: monitoring_enabled | bool
+
+- name: Ensure HAProxy can serve Prometheus metrics
+  assert:
+    that:
+    - "'prometheus-exporter' in haproxy_build.stdout"
+    fail_msg: >-
+      monitoring_enabled is set, but the HAProxy on {{ inventory_hostname }}
+      was built without its Prometheus exporter, so it cannot serve metrics.
+      Install an HAProxy built with USE_PROMEX, or turn monitoring off.
+  when: monitoring_enabled | bool
+
 - name: Create configuration file for HAProxy node
   template:
     src: templates/haproxy.cfg.j2

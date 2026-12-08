@@ -382,6 +382,17 @@ else
   echo "==> Step 8: No verification playbook found, skipping"
 fi
 
+# Step 8m: The Prometheus exporters, which the test inventories turn on, and
+# the scrape targets the deployment wrote beside its playbook.
+echo "==> Step 8m: Running the monitoring verification playbook..."
+ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
+  "$SCRIPT_DIR/verify/verify-monitoring.yml" \
+  "${INVENTORY_ARGS[@]}" \
+  --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+  "${EXTRA_VARS[@]}" \
+  -e "monitoring_targets_file=$(dirname "$PLAYBOOK")/prometheus-targets.json" \
+  -v
+
 # Step 8a: ColdFront's own checks, on top of the scenario's.
 if [ "$COLDFRONT" = true ]; then
   echo "==> Step 8a: Running the ColdFront verification playbook..."

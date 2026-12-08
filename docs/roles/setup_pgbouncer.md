@@ -142,9 +142,13 @@ lookup. That password is stored in plain text because a stored SCRAM verifier
 cannot be used to log in; pgBouncer derives the verifier from it, so SCRAM is
 still what goes on the wire.
 
-`admin_users` and `stats_users` name `pgbouncer_auth_user` and nobody else.
-The admin console cannot use `auth_query`, so its users must appear in
-`auth_file`, and that is the only account there.
+`admin_users` names `pgbouncer_auth_user` and nobody else. The admin console
+cannot use `auth_query` to check a password, so its password users must appear
+in `auth_file`, and that is the only account there. `stats_users` names the
+same account, and also `monitor_user` when `monitoring_enabled` is set, for
+`pgbouncer_exporter`. A stats user can run `SHOW` commands and nothing that
+changes the pooler, and `monitor_user` logs in by peer authentication, so it
+needs no password.
 
 ### Client Authentication Rules
 
@@ -154,6 +158,9 @@ PGDATA owned by `postgres` while the pooler runs as `pgbouncer`. The rendered
 file admits the following, in order:
 
 - `pgbouncer_auth_user` over the unix socket, for the admin console.
+- `monitor_user` over the unix socket by peer authentication, to the admin
+  console only, when `monitoring_enabled` is set. This is how
+  `pgbouncer_exporter` reads the pooler's statistics.
 - `postgres` over the unix socket, mirroring PostgreSQL's own local rule.
 - Nothing else as `pgbouncer_auth_user`: the next rules reject it on every
   address, including the replication pseudo-database, which the `all` keyword
@@ -172,9 +179,9 @@ rules, so the two lists stay in step. They differ deliberately in six ways:
 physical replication rules are not mirrored, because a replication connection
 cannot be pooled; the rules `setup_backrest` adds for the backup host are not
 mirrored either; `pgbouncer_hba_rules` has no PostgreSQL counterpart; the
-proxy rules admit every role rather than the cluster's two; the local rule
-for the authentication user exists because the pooler has an admin console and
-PostgreSQL does not; and that user is rejected on every host rule, which
+proxy rules admit every role rather than the cluster's two; the local rules
+for the authentication user and `monitor_user` exist because the pooler has an
+admin console and PostgreSQL does not; and that user is rejected on every host rule, which
 PostgreSQL needs no counterpart to because it has no such account.
 
 The proxy rules are the one place the pooled rules are wider than the direct
