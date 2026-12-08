@@ -182,7 +182,8 @@ sudo psql -h /var/run/postgresql -p 6432 -U pgbouncer_auth pgbouncer -c 'SHOW PO
 On RHEL-based systems the socket directory is mode `0700` and owned by
 `pgbouncer`, so `root` is the only account that can reach it; `postgres` gets
 `Permission denied` on the directory, which makes the `local all postgres peer`
-rule a no-op there. On Debian-based systems the directory is mode `2775` and
+rule a no-op there. When monitoring is on, an ACL entry also lets
+`monitor_user` reach it, for `pgbouncer_exporter`. On Debian-based systems the directory is mode `2775` and
 owned by `postgres`, so `root` and `postgres` both reach it.
 
 ## Pooled Endpoint Fails While the Direct One Works

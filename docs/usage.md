@@ -209,7 +209,8 @@ all:
 The run ends by printing the cluster's scrape targets, and writes them beside
 the playbook as `prometheus-targets.json`, which Prometheus reads through its
 file-based service discovery. On a running cluster, the run restarts each etcd
-member in turn and restarts HAProxy once. See
+member in turn and restarts HAProxy once, and pgBouncer once where the cluster
+pools. See
 [Monitoring Configuration](configuration/monitoring.md) for the endpoints, the
 Spock metrics and which lag to alert on.
 

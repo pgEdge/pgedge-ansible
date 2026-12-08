@@ -41,7 +41,9 @@ ports with a firewall where that matters.
 
 Turning monitoring on in a running cluster restarts some services once. Each
 etcd member restarts in turn to open its metrics listener. HAProxy restarts to
-read its new configuration, which drops the connections it holds.
+read its new configuration, which drops the connections it holds. On a pooled
+cluster, pgBouncer restarts to admit `pgbouncer_exporter` to its admin console,
+which drops the pooled connections.
 
 ## Scrape Targets
 
@@ -108,10 +110,13 @@ role. A `pg_hba.conf` rule admits that account over Postgres's socket with peer
 authentication, so the role has no password. On an HA cluster the rule is part
 of the Patroni configuration.
 
-`pgbouncer_exporter` reads pgBouncer's admin console, which admits only the
-pooler's authentication user. The exporter runs as pgBouncer's own account,
-connects over pgBouncer's socket as `pgbouncer_auth_user`, and reads
-`pgbouncer_auth_password` from an environment file that only root can read.
+`pgbouncer_exporter` reads pgBouncer's admin console. `setup_pgbouncer` adds
+`monitor_user` to the pooler's `stats_users`, which can run `SHOW` commands
+and nothing that changes the pooler, and admits it to the console by peer
+authentication over pgBouncer's socket. The exporter runs as `monitor_user`
+like the others, and needs no password. On RHEL-based systems, `setup_exporters`
+gives the account search permission on pgBouncer's `0700` socket directory
+with an ACL entry.
 
 ## Spock Metrics
 

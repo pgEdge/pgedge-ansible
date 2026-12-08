@@ -91,8 +91,17 @@ For each exporter the host runs, the role does the following:
 `postgres_exporter` and `sql_exporter` connect over Postgres's socket as
 `monitor_user`, and Postgres admits them by peer authentication.
 `sql_exporter` connects to each database in `db_names`.
-`pgbouncer_exporter` runs as pgBouncer's account and connects over pgBouncer's
-socket as `pgbouncer_auth_user`.
+`pgbouncer_exporter` connects over pgBouncer's socket to its admin console as
+`monitor_user`. `setup_pgbouncer` names that account in `stats_users` and
+admits it by peer authentication, so the exporter can read the console but
+cannot reload, pause or stop the pooler. Every exporter runs as `monitor_user`,
+and none of them holds a password.
+
+On RHEL-based systems, pgBouncer's package creates its socket directory,
+`/run/pgbouncer`, with mode `0700`. The role gives `monitor_user` search
+permission on that directory with an ACL entry in a `tmpfiles.d` file, which
+systemd applies again at every boot. The entry lets the exporter reach the
+socket and the pid file. It does not let the account list the directory.
 
 ### Scrape Targets
 
@@ -135,7 +144,7 @@ This role creates the following files on inventory hosts:
 | `/etc/systemd/system/pgedge-<exporter>.service` | New | The systemd service for each exporter. |
 | `{{ exporter_config_dir }}/sql_exporter.yml` | New | The `sql_exporter` configuration, with one target per database. |
 | `{{ exporter_config_dir }}/spock.collector.yml` | New | The Spock queries `sql_exporter` runs. |
-| `{{ exporter_config_dir }}/pgbouncer_exporter.env` | New | The pooler's connection string and password, readable by root alone. |
+| `/etc/tmpfiles.d/pgedge-pgbouncer-exporter.conf` | New | On RHEL-based pooled nodes, the ACL entry that lets `monitor_user` reach pgBouncer's socket. |
 
 It also writes the following file on the controller:
 

@@ -27,8 +27,9 @@
 # those rules open the direct endpoint too. The proxy rules admit every role,
 # for the reason given where they are rendered. There is a local rule for the
 # auth user that Postgres has no counterpart to, because the pooler has an
-# admin console and Postgres does not. And that rule is paired with a reject
-# that keeps the same account off every host rule below it.
+# admin console and Postgres does not, and with monitoring on, another for the
+# exporter that reads it. And the auth user's rule is paired with a reject that
+# keeps the same account off every host rule below it.
 #
 # A line pgBouncer cannot parse is skipped with a WARNING rather than refused,
 # so an unsupported rule fails open — a dropped "reject" would leave the pooler
@@ -46,6 +47,15 @@
 # directory rather than by the rule: root on RHEL, where the package owns
 # /run/pgbouncer at 0700, and root or postgres on Debian.
 local all {{ pgbouncer_auth_user }} scram-sha-256
+{% if monitoring_enabled | bool %}
+
+# pgbouncer_exporter, which reads the console as a stats user and runs as the
+# account named for monitor_user. Peer authentication proves that account, so
+# the exporter holds no password, and the pgbouncer database confines it to the
+# console. stats_users lets it run SHOW and nothing else there. Postgres's role
+# of the same name has no password, so every host rule below refuses it.
+local pgbouncer {{ monitor_user }} peer
+{% endif %}
 
 # And postgres over the socket for the pooled databases, mirroring Postgres's
 # own local rule. This is reachable wherever postgres can traverse the socket

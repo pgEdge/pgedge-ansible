@@ -495,9 +495,11 @@ pgbouncer_pid_file: >-
 # socket, where its pooler already runs as postgres.
 #
 # The 0700 on RHEL is the difference worth knowing: only root and the pgbouncer
-# user can reach a socket there, so local administration is root's. On Debian
-# the directory is 2775 postgres, so root and postgres both reach it. Neither
-# platform needs a directory this role creates.
+# user can reach a socket there, so local administration is root's. With
+# monitoring on, setup_exporters adds an ACL entry so monitor_user can reach it
+# too, for pgbouncer_exporter. On Debian the directory is 2775 postgres, so root
+# and postgres both reach it. Neither platform needs a directory this role
+# creates.
 
 pgbouncer_socket_dir: >-
   {{

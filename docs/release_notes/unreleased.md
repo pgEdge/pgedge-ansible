@@ -38,6 +38,11 @@ Overview, and creates a fresh copy of this page in the same pull request.
       `spock.resolutions` in every database in `db_names`, since Spock 5
       grants nothing to `pg_monitor`. Each zone's primary creates the role
       and its grants with Spock's DDL replication turned off.
+    - `pgbouncer_exporter` runs as `monitor_user` too. `setup_pgbouncer` adds
+      that account to the pooler's `stats_users` and admits it to the admin
+      console by peer authentication over the socket, so the exporter can
+      read the pooler's statistics but cannot change the pooler, and holds
+      no password.
     - The Spock exporter reports subscription status, provider slot lag,
       `lag_tracker`'s lag, and the exception and conflict logs, from each
       zone's primary only. A Patroni replica's copy of Spock's state reports
@@ -52,7 +57,7 @@ Overview, and creates a fresh copy of this page in the same pull request.
       beside the playbook.
 
     Turning monitoring on in a running cluster restarts each etcd member in
-    turn and restarts HAProxy once. (EE-5)
+    turn, and restarts HAProxy and pgBouncer once. (EE-5)
 
 ### Changed
 

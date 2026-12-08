@@ -25,9 +25,6 @@ User={{ service.user }}
 {% for name, value in service.environment | dictsort %}
 Environment="{{ name }}={{ value }}"
 {% endfor %}
-{% if service.env_file is defined %}
-EnvironmentFile={{ exporter_config_dir }}/{{ service.env_file }}
-{% endif %}
 ExecStart={{ exporter_release_dirs[exporter] }}/{{ exporter }}{% for arg in args %} {{ systemd_arg(arg) }}{% endfor %}
 
 Restart=always
