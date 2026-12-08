@@ -71,8 +71,11 @@ server_tls_sslmode = disable
 admin_users = {{ pgbouncer_auth_user }}
 {% if monitoring_enabled | bool %}
 # pgbouncer_exporter reads the console as monitor_user, which the HBA file
-# admits by peer authentication over the socket and nowhere else, so it needs
-# no password. A stats user can run SHOW and nothing that changes the pooler.
+# admits by peer authentication over the socket and nowhere else. It needs no
+# entry in auth_file: pgBouncer resolves a login missing from that file through
+# auth_query, which finds the Postgres role setup_exporters creates, and peer
+# authentication never checks that role's password, which is empty. A stats
+# user can run SHOW and nothing that changes the pooler.
 stats_users = {{ pgbouncer_auth_user }}, {{ monitor_user }}
 {% else %}
 stats_users = {{ pgbouncer_auth_user }}

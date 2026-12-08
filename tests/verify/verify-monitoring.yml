@@ -135,13 +135,16 @@
       when: pgbouncer_enabled | default(false) | bool
 
     # The pooler's process metrics come from its pid file, which the
-    # exporter's account has to be able to read.
+    # exporter's account has to be able to read. The start time is read from
+    # /proc/PID/stat, which any account can read. The descriptor count is not
+    # checked: before Linux 6.2 it needs a listing of /proc/PID/fd, which only
+    # the pooler's own account may take, so the exporter leaves it out there.
 
     - name: Assert pgbouncer_exporter reaches the pooler
       assert:
         that:
         - pgbouncer_metrics.content is search('(?m)^pgbouncer_up 1$')
-        - pgbouncer_metrics.content is search('(?m)^pgbouncer_process_open_fds ')
+        - pgbouncer_metrics.content is search('(?m)^pgbouncer_process_start_time_seconds ')
       when: pgbouncer_enabled | default(false) | bool
 
     # pgbouncer_exporter runs as the monitoring account and reads the console

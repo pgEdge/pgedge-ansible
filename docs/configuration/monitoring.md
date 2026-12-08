@@ -118,6 +118,11 @@ like the others, and needs no password. On RHEL-based systems, `setup_exporters`
 gives the account search permission on pgBouncer's `0700` socket directory
 with an ACL entry.
 
+Because the exporter does not run as the pooler's account, it reports
+`pgbouncer_process_open_fds` only on Linux 6.2 and later. Older kernels let
+only the process's own account count its open files. The pooler's other
+process metrics are reported on every kernel.
+
 ## Spock Metrics
 
 `sql_exporter` reads Spock's state in each database in `db_names`. Each series
