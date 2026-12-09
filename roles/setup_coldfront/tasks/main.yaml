@@ -131,17 +131,70 @@
   become_user: postgres
   when: not coldfront_runs_sql | bool
 
-# The file holds db_password and the object-store secret, so --diff
-# leaves it out.
+# The archiver, partitioner and compactor read everything but their
+# connection from the server. They read the tables they manage from
+# coldfront.partition_config, the catalog from the coldfront.warehouse and
+# coldfront.lakekeeper_endpoint settings setup_postgres writes, and the
+# object-store credential from the coldfront.storage_secret row the tasks
+# above store. They take their connection from --dsn or from libpq's
+# environment variables, so it goes in a libpq service file, which the three
+# tools and psql read once PGSERVICEFILE names the file and PGSERVICE the
+# service.
+#
+# ColdFront's packages install nothing under /etc, so the directory is the
+# collection's. The file module gives a parent directory it creates on the way
+# the same owner and mode, which are the ones install_repos gives /etc/pgedge
+# on Debian.
 
-- name: Write the archiver, partitioner and compactor configuration
+- name: Create the directory for the ColdFront tools' connection
+  file:
+    path: /etc/pgedge/coldfront
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+# The settings in the service file apply to every connection the tools open.
+# In mesh mode that includes the partitioner's connection to each peer, which
+# it makes with the DSN Spock keeps for the peer, to detach a partition there.
+# That DSN names pgedge_user and no password, so a password in the service
+# file would be sent as pgedge_user's. The service file names a password file
+# instead, with an entry for each role, which the tools and psql read for a
+# connection that has no password of its own. The coldfront account has no
+# home directory, so the file sits beside the service file rather than in
+# ~/.pgpass.
+
+- name: Give the ColdFront tools db_user's password
+  include_role:
+    name: role_config
+    tasks_from: pgpass_entry
+  vars:
+    pgpass_os_user: coldfront
+    pgpass_role: "{{ db_user }}"
+    pgpass_password: "{{ db_password }}"
+    pgpass_path: "{{ coldfront_tools_passfile }}"
+
+- name: Give the ColdFront partitioner pgedge_user's password for its peers
+  include_role:
+    name: role_config
+    tasks_from: pgpass_entry
+  vars:
+    pgpass_os_user: coldfront
+    pgpass_role: "{{ pgedge_user }}"
+    pgpass_password: "{{ pgedge_password }}"
+    pgpass_path: "{{ coldfront_tools_passfile }}"
+  when: coldfront_mesh | bool
+
+# Only the account the tools run as reads the file. init_server has checked
+# that each value fits on its line.
+
+- name: Write the connection the archiver, partitioner and compactor use
   template:
-    src: coldfront-config.yaml.j2
-    dest: /etc/pgedge/coldfront/config.yaml
+    src: pg_service.conf.j2
+    dest: /etc/pgedge/coldfront/pg_service.conf
     owner: coldfront
     group: coldfront
     mode: "0600"
-    backup: true
-  register: coldfront_config_file
-  diff: false
+  register: coldfront_service_file
   become: true

@@ -105,7 +105,7 @@
     command: >
       psql -d {{ coldfront_db }} -t -A -c
       "SELECT extname FROM pg_extension
-       WHERE extname IN ('dblink', 'pg_duckdb', 'coldfront')
+       WHERE extname IN ('pg_duckdb', 'coldfront')
        ORDER BY extname"
     register: coldfront_ext
     changed_when: false
@@ -114,12 +114,11 @@
     assert:
       that:
       - "'coldfront' in coldfront_ext.stdout_lines"
-      - "'dblink' in coldfront_ext.stdout_lines"
       - "'pg_duckdb' in coldfront_ext.stdout_lines"
       fail_msg: >
-        Expected dblink, pg_duckdb and coldfront in {{ coldfront_db }},
-        found {{ coldfront_ext.stdout_lines | default([]) | join(', ')
-                 or 'none' }}.
+        Expected pg_duckdb and coldfront in {{ coldfront_db }}, found
+        {{ coldfront_ext.stdout_lines | default([]) | join(', ')
+           or 'neither' }}.
 
   - name: Ask ColdFront whether its bakery is armed
     become_user: postgres
@@ -135,15 +134,17 @@
         coldfront._bakery_armed() is "{{ bakery_armed.stdout }}", so this
         node would order only its own cold-tier commits.
 
+  # coldfront.ensure_replicated() puts claim_acks in Spock's insert-only
+  # set and the rest in the default set. Each line is a set and a table.
+
   - name: List the ColdFront tables Spock replicates
     become_user: postgres
     command: >
       psql -d {{ coldfront_db }} -t -A -c
-      "SELECT rst.set_reloid::regclass::text
+      "SELECT rs.set_name || ' ' || rst.set_reloid::regclass::text
        FROM spock.replication_set rs
        JOIN spock.replication_set_table rst ON rst.set_id = rs.set_id
-       WHERE rs.set_name = 'default'
-       AND rst.set_reloid::regclass::text LIKE 'coldfront.%'
+       WHERE rst.set_reloid::regclass::text LIKE 'coldfront.%'
        ORDER BY 1"
     register: replicated_tables
     changed_when: false
@@ -151,17 +152,108 @@
   - name: Assert the bakery and catalog tables replicate, and only those
     assert:
       that:
-      - "'coldfront.claims' in replicated_tables.stdout_lines"
-      - "'coldfront.claim_acks' in replicated_tables.stdout_lines"
-      - "'coldfront.storage_secret' in replicated_tables.stdout_lines"
-      - "'coldfront.partition_config' in replicated_tables.stdout_lines"
-      - "'coldfront.tiered_views' in replicated_tables.stdout_lines"
-      - "'coldfront.archive_watermark' in replicated_tables.stdout_lines"
-      - "'coldfront.deferred_acks' not in replicated_tables.stdout_lines"
+      - "'default coldfront.claims' in replicated_tables.stdout_lines"
+      - >-
+        'default_insert_only coldfront.claim_acks'
+        in replicated_tables.stdout_lines
+      - "'default coldfront.peer_slots' in replicated_tables.stdout_lines"
+      - "'default coldfront.storage_secret' in replicated_tables.stdout_lines"
+      - >-
+        'default coldfront.partition_config'
+        in replicated_tables.stdout_lines
+      - "'default coldfront.tiered_views' in replicated_tables.stdout_lines"
+      - >-
+        'default coldfront.archive_watermark'
+        in replicated_tables.stdout_lines
+      - >-
+        replicated_tables.stdout_lines | select('search', 'deferred_acks')
+        | list | length == 0
       fail_msg: >
-        Spock's default replication set holds
+        Spock's replication sets hold
         {{ replicated_tables.stdout_lines | join(', ') or 'no ColdFront
         table' }}.
+
+  # Each zone's leader publishes the slot of its subscription from every
+  # other zone, which a writer needs from every peer before it can claim.
+  # The replicas receive the rows and the subscriptions alike through
+  # physical replication.
+
+  - name: Count the subscription slots this zone has published
+    become_user: postgres
+    command: >
+      psql -d {{ coldfront_db }} -t -A -c
+      "SELECT count(*) FROM coldfront.peer_slots ps
+       JOIN spock.subscription s ON s.sub_slot_name = ps.slot_name
+       WHERE ps.subscriber = (SELECT n.node_name FROM spock.local_node l
+                              JOIN spock.node n ON n.node_id = l.node_id)"
+    register: published_slots
+    changed_when: false
+
+  - name: Assert this zone published a slot for every other zone
+    assert:
+      that: published_slots.stdout | int == zone_count | int - 1
+      fail_msg: >
+        coldfront.peer_slots holds {{ published_slots.stdout }} of this
+        zone's subscription slots, where there are
+        {{ zone_count | int - 1 }} other zones.
+
+  # The archiver, partitioner and compactor connect as the coldfront OS
+  # user, through the libpq service setup_coldfront writes, which names
+  # the zone's endpoint. psql reads the same file, so a query through it
+  # shows they reach the zone's leader from every member.
+
+  - name: Connect through the ColdFront tools' service file
+    become_user: coldfront
+    command: >
+      psql -t -A -F ' ' -c "SELECT current_database(), pg_is_in_recovery()"
+    environment:
+      PGSERVICEFILE: /etc/pgedge/coldfront/pg_service.conf
+      PGSERVICE: coldfront
+    register: coldfront_service
+    changed_when: false
+
+  - name: Assert the service file reaches the leader's ColdFront database
+    assert:
+      that: coldfront_service.stdout == coldfront_db ~ ' f'
+      fail_msg: >
+        A connection through /etc/pgedge/coldfront/pg_service.conf
+        reached "{{ coldfront_service.stdout }}", where it should reach
+        {{ coldfront_db }} on a server that is not a standby.
+
+  # The partitioner also connects to each other zone, with the DSN Spock
+  # keeps for it, which names that zone's endpoint, to detach a partition
+  # there. The DSN names pgedge_user and no password, and the service
+  # file still applies, so the password has to come from the password
+  # file the service file names. psql takes a DSN the same way, and the
+  # inventory gives db_user and pgedge_user different passwords, so a
+  # query through each DSN shows the partitioner can reach every other
+  # zone, from every member.
+
+  - name: Read the DSN Spock keeps for each other zone
+    become_user: postgres
+    command: >
+      psql -d {{ coldfront_db }} -t -A -c
+      "SELECT ni.if_dsn FROM spock.node nd
+       JOIN spock.node_interface ni ON ni.if_nodeid = nd.node_id
+       WHERE nd.node_id <> (SELECT node_id FROM spock.local_node)"
+    register: peer_dsns
+    changed_when: false
+
+  - name: Assert Spock keeps a DSN for every other zone
+    assert:
+      that: peer_dsns.stdout_lines | length == zone_count | int - 1
+      fail_msg: >
+        Spock keeps {{ peer_dsns.stdout_lines | length }} DSNs for the
+        other zones, where there are {{ zone_count | int - 1 }}.
+
+  - name: Connect to each other zone as the partitioner does
+    become_user: coldfront
+    command: psql -t -A -c "SELECT 1" "{{ item }}"
+    environment:
+      PGSERVICEFILE: /etc/pgedge/coldfront/pg_service.conf
+      PGSERVICE: coldfront
+    loop: "{{ peer_dsns.stdout_lines }}"
+    changed_when: false
 
   # One leader set the storage secret; Spock carried the row to the
   # other zone and physical replication to every replica.
@@ -232,8 +324,8 @@
   # Both zones' leaders commit to the same Iceberg table at the same
   # time, one row per transaction. Lakekeeper refuses a commit that races
   # another with a 409, and duckdb-iceberg does not retry it, so that row
-  # would be dropped without an error. Only the bakery ordering commits
-  # across zones keeps every row.
+  # would be lost. Only the bakery ordering commits across zones keeps
+  # every row.
 
   - name: Insert from every zone's leader at the same time
     become_user: postgres

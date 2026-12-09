@@ -1,0 +1,29 @@
+# Managed by Ansible. The connection the ColdFront archiver, partitioner and
+# compactor make, as the libpq service "coldfront". They read it, as psql
+# does, where the environment names this file and the service, as these two
+# settings do.
+#
+#   PGSERVICEFILE=/etc/pgedge/coldfront/pg_service.conf
+#   PGSERVICE=coldfront
+#
+# Everything else they need, they read from the server.
+#
+# The tools run as the coldfront OS user, the only one that can read this
+# file, so the connection goes over TCP, where pg_hba.conf checks the
+# password. Over the Unix socket peer authentication would refuse db_user. On
+# an HA cluster it names the zone's endpoint rather than this node, since a
+# replica's own Postgres is a read-only standby. No sslmode is set, so the
+# connection takes the driver's default, prefer, and uses TLS wherever
+# Postgres offers it, as setup_pgedge's do.
+#
+# These settings apply to every connection the tools open, including the
+# partitioner's to its Spock peers as pgedge_user in mesh mode. So the
+# passwords are in the password file named here, an entry for each role,
+# rather than in this file, which would send db_user's to the peers.
+
+[coldfront]
+host={{ coldfront_tools_host }}
+port={{ coldfront_tools_port }}
+dbname={{ coldfront_db }}
+user={{ db_user }}
+passfile={{ coldfront_tools_passfile }}

@@ -6,6 +6,8 @@
 #   pgpass_os_user   the OS user whose ~/.pgpass this is
 #   pgpass_role      the Postgres role the entry is for
 #   pgpass_password  that role's password
+#   pgpass_path      optional, a password file to use in place of ~/.pgpass,
+#                    for an OS user without a home directory
 #
 # libpq uses the first entry that matches, so a changed password has to
 # replace the old entry rather than join it. Any entry for the role with a
@@ -16,11 +18,14 @@
 # it as written, because Ansible releases disagree on what a backslash inside
 # a Jinja string literal means.
 #
+# root writes a file pgpass_path names and gives it to pgpass_os_user, since
+# that user need not be able to write the directory the file is in.
+#
 # Both tasks name the password, and --diff would print it.
 
 - name: Remove outdated .pgpass entries for {{ pgpass_role }}
   lineinfile:
-    path: ~/.pgpass
+    path: "{{ pgpass_path | default('~/.pgpass') }}"
     regexp: >-
       ^\*:\*:\*:{{ pgpass_entry_role | regex_escape }}:(?!{{
       pgpass_entry_password | regex_escape }}$)
@@ -32,14 +37,15 @@
       {{ pgpass_password | replace(bs, bs ~ bs) | replace(':', bs ~ ':') }}
     bs: '\'
   become: true
-  become_user: "{{ pgpass_os_user }}"
+  become_user: "{{ 'root' if pgpass_path is defined else pgpass_os_user }}"
   diff: false
 
 - name: Ensure {{ pgpass_os_user }} can connect to Postgres as {{ pgpass_role }}
   lineinfile:
-    path: ~/.pgpass
+    path: "{{ pgpass_path | default('~/.pgpass') }}"
     line: "*:*:*:{{ pgpass_entry_role }}:{{ pgpass_entry_password }}"
     create: true
+    owner: "{{ pgpass_os_user }}"
     mode: "0600"
   vars:
     pgpass_entry_role: >-
@@ -48,5 +54,5 @@
       {{ pgpass_password | replace(bs, bs ~ bs) | replace(':', bs ~ ':') }}
     bs: '\'
   become: true
-  become_user: "{{ pgpass_os_user }}"
+  become_user: "{{ 'root' if pgpass_path is defined else pgpass_os_user }}"
   diff: false

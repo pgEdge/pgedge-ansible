@@ -3,20 +3,21 @@
 
 init_server refuses an inventory whose pg_parameters would be overridden or
 would break the cluster, and an HA zone whose nodes disagree on them. It also
-refuses ColdFront where its settings could not work: without a catalog or a
-complete object store, on a Postgres release it has no packages for, or on an
-HA cluster, and a Lakekeeper host with the default catalog password, colliding
-ports, or a place in the pgedge group as well. It refuses an SSH key of a
-type or size the collection cannot or will not create. It refuses a package repository
-of the site's own that install_repos would misread: a layout it does not know,
-a repo_url that is not a URL, a repo_gpg_key with no repo_url to go with it,
-or a mirror asked for a tier it does not carry. The settings ColdFront depends
-on are the collection's own once it is enabled, so pg_parameters may set them
-only where it is not; its tuning settings it may set either way. The e2e
-inventories are ones the validation accepts, so the refusals are checked here
-instead, without any containers: the validation reads only the inventory and
-the controller's own facts, so each case runs the real tasks against hosts
-that are the controller itself.
+refuses ColdFront without a catalog or a complete object store, on a Postgres
+release it has no packages for, on an HA cluster, with its database in Spock
+outside mesh mode, or with a database, user or password the files its tools
+connect with cannot hold, and a Lakekeeper host with the default catalog
+password, colliding ports, or a place in the pgedge group as well. It refuses
+an SSH key of a type or size the collection cannot or will not create. It
+refuses a package repository of the site's own that install_repos would misread
+because of a layout it does not know, a repo_url that is not a URL, a
+repo_gpg_key with no repo_url to go with it, or a mirror asked for a tier it
+does not carry. The settings ColdFront depends on are the collection's own once
+it is enabled, so pg_parameters may set them only where it is not; its tuning
+settings it may set either way. The e2e inventories are ones the validation
+accepts, so the refusals are checked here instead, without any containers. The
+validation reads only the inventory and the controller's own facts, so each
+case runs the real tasks against hosts that are the controller itself.
 
 Each case names the inventory's hosts and whether the run must pass. A host is
 in the pgedge group unless its "groups" entry names others. A refusal must
@@ -234,6 +235,10 @@ CASES = [
     ("ColdFront's mesh mode without its database in Spock",
      {"n1": {**NODE, "coldfront_mesh": True}},
      False, ["needs coldfront_db (coldfront) listed in db_names"]),
+    ("ColdFront's database in Spock without mesh mode",
+     {"n1": {**NODE, "db_names": ["demo", "coldfront"]}},
+     False, ["lists coldfront_db (coldfront), which puts it into Spock, but",
+             "coldfront_mesh is not set"]),
     ("ColdFront's mesh mode with its database in Spock",
      {"n1": {**NODE, "coldfront_mesh": True,
              "db_names": ["demo", "coldfront"]}},
@@ -241,16 +246,36 @@ CASES = [
     ("ColdFront's mesh settings",
      {"n1": {**NODE, "coldfront_mesh": True,
              "db_names": ["demo", "coldfront"],
-             "pg_parameters": {"coldfront.dblink_self": "dbname=coldfront"}}},
-     False, ["coldfront.dblink_self (the collection requires"]),
+             "pg_parameters": {"coldfront.loopback_dsn": "dbname=coldfront"}}},
+     False, ["coldfront.loopback_dsn (the collection requires"]),
     ("ColdFront's mesh tuning",
      {"n1": {**NODE, "coldfront_mesh": True,
              "db_names": ["demo", "coldfront"],
-             "pg_parameters": {"wal_receiver_status_interval": "2s",
-                               "coldfront.peer_alive_window_ms": 10000}}},
+             "pg_parameters": {"wal_sender_timeout": "30s",
+                               "coldfront.peer_alive_window_ms": 20000}}},
      True, []),
     ("ColdFront and its Lakekeeper host",
      {"n1": NODE, "k1": LAKEKEEPER},
+     True, []),
+    ("a ColdFront password a password file takes as it is",
+     {"n1": {**NODE, "db_password": " Validate#Pass:1"}},
+     True, []),
+    ("a ColdFront password a password file would trim",
+     {"n1": {**NODE, "db_password": "ValidatePass1 "}},
+     False, ["db_password on n1 has a value the files"]),
+    ("a ColdFront user name a service file would trim",
+     {"n1": {**NODE, "db_user": " admin"}},
+     False, ["db_user on n1 has a value the files"]),
+    ("a ColdFront database name with a line break",
+     {"n1": {**NODE, "coldfront_db": "cold\nfront"}},
+     False, ["coldfront_db on n1 has a value the files"]),
+    ("a peer password a password file would trim, in mesh mode",
+     {"n1": {**NODE, "coldfront_mesh": True,
+             "db_names": ["demo", "coldfront"],
+             "pgedge_password": "ValidatePass2 "}},
+     False, ["pgedge_password on n1 has a value the files"]),
+    ("a peer password ColdFront does not use, outside mesh mode",
+     {"n1": {**NODE, "pgedge_password": "ValidatePass2 "}},
      True, []),
     ("ColdFront on a Postgres release without its packages",
      {"n1": {**SIMPLE, **COLDFRONT, "zone": 1, "pg_version": 15}},

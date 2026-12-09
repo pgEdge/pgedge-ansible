@@ -114,6 +114,70 @@ but creates and removes no keys.
     - The collection now requires `community.crypto` 2.13.0 or later, the
       first release whose `openssh_keypair` creates a missing key while
       refusing to replace an existing one.
+- [`setup_coldfront`](../roles/setup_coldfront.md) writes the connection
+  that ColdFront's archiver, partitioner and compactor make to
+  `/etc/pgedge/coldfront/pg_service.conf`, a libpq service file, as the
+  service `coldfront`, in place of the `config.yaml` beside it. ColdFront
+  1.0.0's tools read the tables they manage, the Iceberg catalog and the
+  object-store credential from the server, and take only their connection
+  from `--dsn` or from libpq's environment variables. They read a YAML file
+  only where `--config` names one, and refuse a run where it disagrees with
+  the server, and the compactor reads none. The service file holds no
+  password, because its settings apply to every connection a tool opens,
+  and in mesh mode the partitioner also connects to each peer, as
+  `pgedge_user`, to detach a partition there. It names the password file
+  `/etc/pgedge/coldfront/pgpass`, which holds `db_password` and, in mesh
+  mode, `pgedge_password`. Run a tool as the `coldfront` OS user, the only
+  one that can read the files, with
+  `PGSERVICEFILE=/etc/pgedge/coldfront/pg_service.conf` and
+  `PGSERVICE=coldfront`; `psql` reads the same two variables. The role
+  creates `/etc/pgedge/coldfront`, which ColdFront's packages no longer
+  install. (#86)
+- [`install_coldfront`](../roles/install_coldfront.md) adds the `coldfront`
+  OS user and group, a system account that cannot log in, which ColdFront's
+  packages stopped creating in 1.0.0. On a host where an earlier package
+  created the account, the role uses that account. (#86)
+- ColdFront's mesh mode follows ColdFront 1.0.0:
+    - `setup_postgres` writes `coldfront.loopback_dsn`, the Unix-socket
+      connection the bakery runs its claims over, in place of
+      `coldfront.dblink_self`, which 1.0.0 no longer has.
+      `setup_coldfront_db` no longer creates the `dblink` extension, which
+      the bakery no longer uses.
+    - `setup_coldfront` calls `coldfront.ensure_replicated()`, upstream's
+      mesh setup step, in place of `coldfront._ensure_claims_replicated()`
+      and its own additions to Spock's `default` replication set. The call
+      puts `coldfront.claim_acks` in the `default_insert_only` set and
+      ColdFront's other replicated tables in `default`, and publishes in
+      `coldfront.peer_slots` the slot of each of the node's subscriptions,
+      which a peer's bakery needs before it takes a claim. Upstream asks for
+      the call again whenever a node's subscriptions change, so the role
+      makes it on every run, on each zone's primary, and reports a change
+      only where the replication sets or this node's published slots
+      differ after the call.
+    - ColdFront 1.0.0 refuses a claim unless half of `wal_sender_timeout` is
+      below `coldfront.peer_alive_window_ms`, because an idle peer replies
+      only when its walsender asks, every half of that timeout. Among
+      ColdFront's tuning defaults, `wal_sender_timeout` of `15s` replaces
+      `wal_receiver_status_interval`, which plays no part in 1.0.0, and
+      `coldfront.peer_alive_window_ms` defaults to `10000` rather than
+      `5000`, the values upstream sets. An inventory that overrides either
+      through `pg_parameters` has to keep half the timeout below the
+      window. `setup_coldfront_db` reads both from Postgres and stops a
+      run where half the timeout is not below the window, rather than
+      leave ColdFront to refuse the first cold-tier write.
+
+    The end-to-end tests check both replication sets, the slots each node
+    has published, and connections through the tools' service file as the
+    `coldfront` OS user, to the node's own database and to each peer as the
+    partitioner makes them. (#86)
+- `init_server` refuses `coldfront_db` in `db_names` outside mesh mode. That
+  puts the database into Spock, and ColdFront 1.0.0 refuses every cold-tier
+  write in a database that has Spock unless its bakery is on. (#86)
+- `init_server` refuses a `coldfront_db` or `db_user` with a line break or
+  with white space at either end, which the tools' service file cannot
+  hold, and a `db_password`, or in mesh mode a `pgedge_password`, with a
+  line break or with white space at its end, which their password file
+  cannot hold. (#86)
 
 ### Fixed
 
@@ -129,3 +193,10 @@ but creates and removes no keys.
   type it refuses from `known_hosts` after connecting, and the next run would
   add it back. The run stops if a host has no key of a type the client
   accepts. See [SSH Host Keys](../configuration/backup.md#ssh-host-keys). (#89)
+- The ColdFront roles work with ColdFront 1.0.0. Since 1.0.0-beta3,
+  ColdFront's packages install nothing under `/etc`, and since 1.0.0 they
+  create no `coldfront` user, so `setup_coldfront` stopped on a new
+  deployment, unable to write `/etc/pgedge/coldfront/config.yaml`. In mesh
+  mode the roles also called `coldfront._ensure_claims_replicated()` and
+  set `coldfront.dblink_self`, which 1.0.0-beta3 removed. See
+  [Changed](#changed) for what the roles do instead. (#86)

@@ -33,8 +33,8 @@ Ultra-HA test always runs it in mesh mode.
 
 ## Lakekeeper Parameters
 
-The following parameters locate the Iceberg catalog and are read by both
-`setup_coldfront`, which writes to it, and `setup_lakekeeper`, which
+The following parameters locate the Iceberg catalog and are read both on
+the pgEdge nodes, which write to it, and by `setup_lakekeeper`, which
 builds it. Set them once, in a scope both host groups can see.
 
 ### lakekeeper_host
@@ -118,7 +118,8 @@ all:
 
 ColdFront's cold tier writes to any S3-compatible object store — real AWS
 S3, MinIO, or a self-hosted store — not specifically any one product.
-Both `setup_coldfront` (the archiver's own connection) and
+Both `setup_coldfront` (the credential ColdFront stores in
+`coldfront.storage_secret`, which its extension and tools read) and
 `setup_lakekeeper` (the warehouse's storage credential, which Lakekeeper
 uses to prove access by writing to the bucket) read these.
 
@@ -198,8 +199,13 @@ database and extensions.
   refuses `pg_parameters` that sets them; its tuning settings are defaults
   `pg_parameters` may override (see [Tuning](#tuning)). `init_server` also
   refuses `coldfront_enabled` on an HA cluster without `coldfront_mesh`,
-  without `lakekeeper_host` or complete `coldfront_s3_*` settings, or with
-  a `pg_version` outside `coldfront_supported_pg_versions`.
+  without `lakekeeper_host` or complete `coldfront_s3_*` settings, with a
+  `pg_version` outside `coldfront_supported_pg_versions`, with a
+  `coldfront_db` or `db_user` that has a line break or white space at
+  either end, which the libpq service file of the archiver, partitioner
+  and compactor cannot hold, or with a `db_password`, or in mesh mode a
+  `pgedge_password`, that has a line break or white space at its end,
+  which their password file cannot hold.
   `install_coldfront` has to run before `setup_postgres`, which restarts
   Postgres to load the libraries, one node at a time, unless
   `pg_allow_restart` is `false`. `setup_coldfront_db` then creates
@@ -221,8 +227,9 @@ database and extensions.
 - Default: `coldfront`
 - Description: Name of the additional database ColdFront's tiered
   storage lives in. Outside mesh mode it stays separate from the
-  general-purpose databases the cluster lists in `db_names`; mesh mode
-  needs it listed there, which puts it into Spock. Either way, the
+  general-purpose databases the cluster lists in `db_names`, and
+  `init_server` refuses it there; mesh mode needs it listed there, which
+  puts it into Spock. Either way, the
   [worker pool](postgres.md#worker-and-replication-sizing) counts the Spock
   manager it gets, and `unmanaged_db_names` may not list it.
 
@@ -245,11 +252,13 @@ database and extensions.
 Upstream ColdFront distinguishes a single-node "vanilla" mode from an
 N-node Spock "mesh" mode that coordinates cold-tier commits with the
 Ricart-Agrawala protocol. `coldfront_mesh: false`, the default, leaves
-`coldfront.dblink_self` unset, which keeps that protocol off even though
+`coldfront.loopback_dsn` unset, which keeps that protocol off even though
 `setup_postgres` configures Spock and Snowflake on every pgEdge node. Each
 node then serializes only its own cold-tier commits with a local advisory
 lock, so on a cluster of more than one node each Iceberg table must be
-written from one node only.
+written from one node only. ColdFront refuses every cold-tier write in a
+database that has Spock while the protocol is off, so `init_server`
+refuses `coldfront_db` in `db_names` outside mesh mode.
 
 `coldfront_mesh: true` turns the protocol on, following upstream's mesh
 setup. It needs `coldfront_db` listed in `db_names`, so that the database
@@ -278,19 +287,23 @@ ColdFront's tuning settings are defaults, which
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `coldfront.iceberg_async_parquet` | `on` | ColdFront's asynchronous Parquet writing, which the collection turns on. |
-| `coldfront.peer_alive_window_ms` | `5000` | Mesh mode only. How long, in milliseconds, a peer may go without reporting replication progress before the bakery stops waiting for its acknowledgement and treats it as dead. Upstream's default. |
-| `wal_receiver_status_interval` | `1s` | Mesh mode only. How often each node reports replication progress, so an idle peer stays inside the window above. |
+| `coldfront.peer_alive_window_ms` | `10000` | Mesh mode only. How long, in milliseconds, a peer may go without replying to its walsender before the bakery stops waiting for its acknowledgement and treats it as dead. Upstream's default. |
+| `wal_sender_timeout` | `15s` | Mesh mode only. How long a walsender waits for a reply before it drops the connection. It asks an idle peer for a reply every half of this, so an idle peer stays inside the window above. Upstream's recommendation. |
 
-Raise `coldfront.peer_alive_window_ms` on slow or lossy links between
-nodes, where a live peer can otherwise be ruled dead. Keep
-`wal_receiver_status_interval` well inside it, or every idle peer looks
-dead to the bakery.
+Raise `coldfront.peer_alive_window_ms` and `wal_sender_timeout` together
+on slow or lossy links between nodes, where a live peer can otherwise be
+ruled dead. `wal_sender_timeout` applies to every walsender on the node,
+so it also decides how soon Postgres drops the connection of a Spock
+subscriber, or of an HA replica, that has stopped replying. ColdFront
+refuses to take a claim unless `wal_sender_timeout` is above zero and below
+twice the window, and `setup_coldfront_db` stops a run where it is not.
 
 ```yaml
 pgedge:
   vars:
     pg_parameters:
-      coldfront.peer_alive_window_ms: 10000
+      coldfront.peer_alive_window_ms: 20000
+      wal_sender_timeout: 30s
 ```
 
 ## Object Store
