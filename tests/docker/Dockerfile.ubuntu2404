@@ -26,6 +26,14 @@ RUN mkdir -p /etc/ssh/sshd_config.d && printf '%s\n' \
     'HostKey /etc/ssh/ssh_host_ecdsa_key' \
     'HostKey /etc/ssh/ssh_host_rsa_key' > /etc/ssh/sshd_config.d/10-host-keys.conf
 
+# The ssh client refuses RSA host keys, which sshd still presents, as a client
+# crypto policy can. ssh's UpdateHostKeys drops a known key of a type the
+# client refuses, so the deployment has to pin only the ECDSA key, or the next
+# run adds the RSA key back and the idempotence check fails. The file sorts
+# before any other in ssh_config.d, so its setting is the one ssh takes.
+RUN mkdir -p /etc/ssh/ssh_config.d && \
+    echo 'HostKeyAlgorithms -rsa-sha2-*,ssh-rsa*' > /etc/ssh/ssh_config.d/10-host-keys.conf
+
 RUN mkdir -p /run/sshd && systemctl enable ssh
 
 CMD ["/usr/sbin/init"]

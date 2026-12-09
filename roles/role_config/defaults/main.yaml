@@ -210,7 +210,13 @@ ssh_key_bits: ""
 # since been replaced -- by a change of ssh_key_type or ssh_key_bits -- is taken
 # out of every authorized_keys file it was added to, so the old key stops
 # granting access the moment the new one does. Entries the collection did not
-# add are never touched, and no private key is ever deleted.
+# add are never touched.
+#
+# It also lets init_server replace a key already at ~/.ssh/id_<ssh_key_type>
+# that is of another type or size, the user's own included, and that private
+# key is lost. With it off, init_server stops instead and says what to change.
+# A key protected by a passphrase is never replaced, and no other private key
+# is ever deleted.
 #
 # Turn it off where a site manages these files itself, or where the old key was
 # one the site created before the collection adopted it and is authorized

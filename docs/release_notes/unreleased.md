@@ -21,8 +21,15 @@ The first run after upgrading creates the new keys and authorizes them. With
 `strict_ssh_keys` on, the default, it then removes the old Ed25519 keys from the
 `authorized_keys` files the collection manages. It also tags every
 `authorized_keys` entry the collection manages and adds the host keys each
-host's `sshd` presents to `known_hosts`. That run reports changes, and the runs after it
-report none. The old key files stay on each host.
+host's `sshd` presents to `known_hosts`. That run reports changes, and the runs
+after it report none. The old key files stay on each host.
+
+`backup_repo_user` is the Ansible login user by default. If that user already
+has a key at `~/.ssh/id_ecdsa`, such as a 256-bit key `ssh-keygen` made by
+default, the first run replaces it with a 384-bit key while `strict_ssh_keys`
+is on, and the old private key is lost. Set `strict_ssh_keys: false` before
+upgrading to have the run stop instead, and then follow
+[SSH Key Already Exists](../troubleshooting/backup.md#ssh-key-already-exists).
 
 To keep the Ed25519 keys, set `ssh_key_type: ed25519` under `all` before
 upgrading. The first run still tags the existing entries and adds host keys,
@@ -93,7 +100,14 @@ but creates and removes no keys.
       collection authorized and has since replaced. It finds them by that
       comment, and finds the Ed25519 keys of earlier releases by the contents
       of `~/.ssh/id_ed25519.pub`. Entries the collection did not add are not
-      touched, and no private key is deleted.
+      touched.
+    - With `strict_ssh_keys` on, `init_server` replaces a key already at
+      `~/.ssh/id_<ssh_key_type>` that is of another type or size, and that
+      private key is lost. With it off, `init_server` stops before it changes
+      any key and says how to proceed: use the existing key by setting
+      `ssh_key_bits` for that host, use another type, move the key aside, or
+      turn `strict_ssh_keys` on. A key protected by a passphrase is never
+      replaced.
 
 ### Fixed
 
@@ -104,4 +118,8 @@ but creates and removes no keys.
   repository that could not connect: where the key file remained, the
   deployment recorded a key `sshd` never offered, and where it did not, the
   scan for one returned nothing. A `backup_host` outside the inventory is
-  scanned for every key type, and the run stops if the scan finds none. (#89)
+  scanned for every key type. Each host records only the types its own `ssh`
+  client accepts, as `ssh -G` reports them, since `ssh` removes a key of a
+  type it refuses from `known_hosts` after connecting, and the next run would
+  add it back. The run stops if a host has no key of a type the client
+  accepts. See [SSH Host Keys](../configuration/backup.md#ssh-host-keys). (#89)

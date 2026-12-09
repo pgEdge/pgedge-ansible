@@ -330,6 +330,28 @@ ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
   "${EXTRA_VARS[@]}" \
   -v
 
+# Step 7a: A run asking for SSH keys of another size, with strict_ssh_keys
+# off, must refuse to replace the keys the deployment created. Then the keys
+# go to Ed25519 and back, and each key replaced must stop being authorized.
+# Before the idempotence check, which then shows the cluster settled. Only on
+# Ultra-HA with an SSH repository, the scenario with backup servers.
+if [ "$SCENARIO" = "ultra-ha" ] && [ "$BACKUP" = "ssh" ]; then
+  echo "==> Step 7a: Checking init_server refuses to replace existing SSH keys..."
+  "$SCRIPT_DIR/check-ssh-key-refusal.sh" \
+    "$INVENTORY" \
+    "$PLAYBOOK" \
+    "${INVENTORY_ARGS[@]:2}" \
+    --private-key "$SSH_KEY" \
+    "${EXTRA_VARS[@]}"
+  echo "==> Step 7a2: Checking replaced SSH keys are removed..."
+  "$SCRIPT_DIR/check-ssh-key-migration.sh" \
+    "$INVENTORY" \
+    "$PLAYBOOK" \
+    "${INVENTORY_ARGS[@]:2}" \
+    --private-key "$SSH_KEY" \
+    "${EXTRA_VARS[@]}"
+fi
+
 # Step 7b: A second consecutive run of the deployment must change nothing.
 echo "==> Step 7b: Checking a second deployment run changes nothing..."
 "$SCRIPT_DIR/check-idempotence.sh" \

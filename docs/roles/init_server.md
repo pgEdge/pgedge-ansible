@@ -52,7 +52,7 @@ This role uses the following parameters from the inventory file:
 | `backup_repo_user` | Username for the backup system account. |
 | `ssh_key_type` | SSH key type for both users in SSH mode (default: `ecdsa`). |
 | `ssh_key_bits` | SSH key size in bits (default: 384 for ECDSA, 4096 for RSA). |
-| `strict_ssh_keys` | Record the old keys `setup_backrest` removes (default: `true`). |
+| `strict_ssh_keys` | Replace an existing key of another type or size, and record the old keys `setup_backrest` removes (default: `true`). |
 
 See the [Configuration Reference](../configuration.md) for a complete list
 of available parameters.

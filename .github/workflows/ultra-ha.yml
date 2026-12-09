@@ -267,6 +267,30 @@ jobs:
             -e repo_environment=${{ inputs.environment }} \
             $DCS_VARS $REPO_ARGS $CERT_ARGS
 
+      # Before the idempotence check, which then shows the refused run changed
+      # nothing and the cluster settled after the key changes.
+      - name: Check init_server refuses to replace existing SSH keys
+        if: matrix.backup == 'ssh'
+        run: |
+          tests/check-ssh-key-refusal.sh \
+            tests/inventories/ultra-ha.yml \
+            tests/playbooks/ultra-ha.yml \
+            $BACKUP_ARGS $COLDFRONT_ARGS \
+            --private-key "$SSH_KEY" \
+            -e repo_environment=${{ inputs.environment }} \
+            $DCS_VARS $REPO_ARGS $CERT_ARGS
+
+      - name: Check replaced SSH keys are removed
+        if: matrix.backup == 'ssh'
+        run: |
+          tests/check-ssh-key-migration.sh \
+            tests/inventories/ultra-ha.yml \
+            tests/playbooks/ultra-ha.yml \
+            $BACKUP_ARGS $COLDFRONT_ARGS \
+            --private-key "$SSH_KEY" \
+            -e repo_environment=${{ inputs.environment }} \
+            $DCS_VARS $REPO_ARGS $CERT_ARGS
+
       - name: Check a second deployment run changes nothing
         run: |
           tests/check-idempotence.sh \

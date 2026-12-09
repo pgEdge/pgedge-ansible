@@ -107,8 +107,8 @@ When the role runs on pgedge hosts, it performs the following steps:
 1. Generate `/etc/pgbackrest/pgbackrest.conf` with stanza settings and
    repository connection details based on `backup_repo_type`.
 2. For SSH mode, authorize the backup server's SSH public key for the
-   `postgres` user and add the host keys the backup server presents to that user's
-   `known_hosts`. With `strict_ssh_keys`, remove the backup server's replaced
+   `postgres` user and add the host keys the backup server presents, of the
+   types that user's `ssh` accepts, to its `known_hosts`. With `strict_ssh_keys`, remove the backup server's replaced
    keys from `authorized_keys`.
 The archive commands are not set here. An HA cluster gets them from the Patroni
 configuration template, which is the only place they can live and survive a
@@ -162,7 +162,7 @@ When the role runs on dedicated backup hosts, it performs the following steps:
 1. Generate `pgbackrest.conf` with a multi-node stanza listing all Postgres
    nodes in the zone.
 2. Authorize SSH keys from all Postgres nodes, add the host keys each node
-   presents to `known_hosts`, and create `.pgpass` for database connections. With
+   presents, of the types the user's `ssh` accepts, to `known_hosts`, and create `.pgpass` for database connections. With
    `strict_ssh_keys`, remove the nodes' replaced keys from `authorized_keys`.
 
 ### S3 Repository Configuration

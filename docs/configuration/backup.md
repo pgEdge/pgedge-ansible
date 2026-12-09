@@ -109,8 +109,13 @@ ssh_key_type: ed25519
   `init_server` refuses any other size. Ed25519 keys have one size, so this
   parameter does not apply to them.
 
-Changing the size gives each user a new key of that size, in place of the old
-one.
+With `strict_ssh_keys` on, changing the size gives each user a new key of that
+size, in place of the old one. With it off, `init_server` stops instead, since
+it would have to replace the existing key.
+
+The parameter can be set for a single host. That is how a user's existing key
+of another supported size is used as it is; see
+[SSH Key Already Exists](../troubleshooting/backup.md#ssh-key-already-exists).
 
 In the following example, the inventory uses 3072-bit RSA keys:
 
@@ -123,16 +128,17 @@ ssh_key_bits: 3072
 
 - Type: Boolean
 - Default: `true`
-- Description: This parameter specifies whether the collection removes the
-  SSH keys it no longer uses. With it on, a key the collection authorized that
-  has since been replaced is removed from every `authorized_keys` file it was
-  added to, so the old key stops granting access when the new one starts.
+- Description: This parameter specifies whether the collection manages the
+  SSH keys of the users it gives keys to as its own. With it on, the collection
+  replaces a key that does not match `ssh_key_type` and `ssh_key_bits`, and
+  removes a key it authorized that has since been replaced from every
+  `authorized_keys` file it was added to, so the old key stops granting access
+  when the new one starts.
 
 Every `authorized_keys` entry the collection adds carries the comment
 `pgedge-ansible:<host>`, naming the inventory host whose key it is. With this
 parameter on, an entry with that comment that does not hold the host's current
-key is removed. Entries without the comment are not touched, and no private key
-is ever deleted.
+key is removed. Entries without the comment are not touched.
 
 Entries added before the comment existed are found by their contents instead.
 Before ECDSA became the default, the collection created only
@@ -140,42 +146,34 @@ Before ECDSA became the default, the collection created only
 still in that file is removed from the `authorized_keys` files the collection
 manages.
 
+`init_server` creates each key at `~/.ssh/id_<ssh_key_type>`. A key already at
+that path of another type or size is replaced when this parameter is on, even
+one the user made for themselves, and that private key is lost. When this
+parameter is off, `init_server` stops before it changes any key, and says what
+to set instead; see
+[SSH Key Already Exists](../troubleshooting/backup.md#ssh-key-already-exists).
+A key that cannot be read without a passphrase is never replaced, and no other
+private key is ever deleted.
+
+!!! warning "Existing keys of the login user"
+    `backup_repo_user` is the Ansible login user by default, and that user may
+    already have an ECDSA or RSA key. `ssh-keygen` creates 256-bit ECDSA and
+    3072-bit RSA keys by default, and the collection asks for 384 and 4096, so
+    with this parameter on such a key is replaced. Turn the parameter off to
+    be stopped instead, or set `backup_repo_user` to a dedicated account.
+
 !!! note "When to turn it off"
     The collection adopts an `id_ed25519` key that a user already had. If a
     site created that key itself and authorized it on the backup server for
     other uses, this parameter removes that entry too. Turn the parameter off
     where a site manages these files itself.
 
-In the following example, the inventory leaves `authorized_keys` entries in
-place:
+In the following example, the inventory leaves `authorized_keys` entries and
+existing keys in place:
 
 ```yaml
 strict_ssh_keys: false
 ```
-
-### Host keys
-
-In SSH mode, each pgEdge node and backup server records the other's SSH host
-keys in `known_hosts`, so the repository connects without a prompt. The keys
-recorded are the ones `sshd` presents, whatever their type, which `init_server`
-reads on each host with `sshd -T`. A site can disable host key types in `sshd`,
-such as Ed25519, and the repository connects with the types that remain.
-
-A key file `sshd` does not use is not recorded. The `ssh` client's
-`UpdateHostKeys` setting would remove it from `known_hosts` after the first
-connection anyway. Where `sshd -T` fails, every key file the gathered facts list
-is recorded instead. A `backup_host` outside the inventory has its keys scanned
-from the Ansible controller with `ssh-keyscan`.
-
-### Post-quantum key exchange
-
-The key type does not make SSH resistant to a quantum computer. ECDSA, RSA and
-Ed25519 are all classical. Protection comes from the key exchange, which
-`sshd` and `ssh` negotiate. OpenSSH 10.0 and later prefer the hybrid
-`mlkem768x25519-sha256` exchange by default, and OpenSSH 9.0 and later offer
-`sntrup761x25519-sha512`. The collection does not manage the SSH configuration
-of its hosts. Set `KexAlgorithms` in `sshd_config` and `ssh_config` to require
-a hybrid exchange where the installed OpenSSH supports one.
 
 ## backup_user
 
@@ -501,3 +499,34 @@ ansible-playbook -i inventory.yaml playbook.yaml \
     repeated until the result is right. Committing it with
     `commit-restore.yaml` takes the backups it did not, and under the default
     retention expires the ones it came from.
+
+## SSH Host Keys
+
+In SSH mode, each pgEdge node and backup server records the other's SSH host
+keys in `known_hosts`, so the repository connects without a prompt. The keys
+recorded are the ones `sshd` presents, whatever their type, which `init_server`
+reads on each host with `sshd -T`. A site can disable host key types in `sshd`,
+such as Ed25519, and the repository connects with the types that remain.
+
+A key file `sshd` does not use is not recorded. The `ssh` client's
+`UpdateHostKeys` setting would remove it from `known_hosts` after the first
+connection anyway. Where `sshd -T` fails, every key file the gathered facts list
+is recorded instead. A `backup_host` outside the inventory has its keys scanned
+from the Ansible controller with `ssh-keyscan`.
+
+Of those keys, a host records only the types its own `ssh` client accepts from
+the other host, as `ssh -G` reports them for the user that connects. A site can
+refuse a host key type in the client's configuration alone, as RHEL's
+crypto-policies can, and `UpdateHostKeys` would remove a key of that type after
+the first connection. The deployment stops if a host presents no type the
+client accepts.
+
+## Post-Quantum Key Exchange
+
+The key type does not make SSH resistant to a quantum computer. ECDSA, RSA and
+Ed25519 are all classical. Protection comes from the key exchange, which
+`sshd` and `ssh` negotiate. OpenSSH 10.0 and later prefer the hybrid
+`mlkem768x25519-sha256` exchange by default, and OpenSSH 9.0 and later offer
+`sntrup761x25519-sha512`. The collection does not manage the SSH configuration
+of its hosts. Set `KexAlgorithms` in `sshd_config` and `ssh_config` to require
+a hybrid exchange where the installed OpenSSH supports one.

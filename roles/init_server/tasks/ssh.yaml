@@ -8,16 +8,78 @@
   become: true
   become_user: "{{ os_user }}"
 
+# A key may already be at the path the key is created at: one the collection
+# created, or one the user made for themselves, since backup_repo_user is the
+# login user by default. One that matches ssh_key_type and ssh_key_size is used
+# as it is. One that does not is replaced only under strict_ssh_keys, which
+# hands the collection these keys; without it, the run stops here and says
+# what to change, before any key is created or replaced. A key that cannot be
+# read without a passphrase, or at all, is never replaced: someone made it on
+# purpose, and the collection cannot tell what it was for.
+#
+# ssh-keygen -y reads the private key itself rather than its .pub file, which
+# may be stale, and fails on a passphrase or a broken file alike. The public
+# key it prints gives the type and size. Every answer has two words, since
+# Ansible renders the refusal's message even when the check passes.
+
+- name: Inspect the SSH key {{ os_user }} already has, if any
+  shell: |
+    key={{ (os_home ~ '/.ssh/' ~ ssh_key_file) | quote }}
+    [ -e "$key" ] || { echo missing 0; exit 0; }
+    public=$(ssh-keygen -y -P '' -f "$key" 2>/dev/null) || { echo unusable 0; exit 0; }
+    ssh-keygen -l -f /dev/stdin <<< "$public" |
+      awk '{ t = $NF; gsub(/[()]/, "", t); print tolower(t), $1 }'
+  args:
+    executable: /bin/bash
+  register: ssh_key_existing
+  changed_when: false
+  become: true
+
+- name: Ensure the SSH key {{ os_user }} already has can be used or replaced
+  assert:
+    that:
+    - found[0] != 'unusable'
+    - strict_ssh_keys | bool or found[0] == 'missing' or
+      found[0] == ssh_key_type and
+      (ssh_key_type == 'ed25519' or found[1] | int == ssh_key_size | int)
+    fail_msg: >-
+      {{ inventory_hostname }} already has an SSH key for the user
+      {{ os_user }} at {{ path }}{{
+      ', and it cannot be read without a passphrase, or at all' if unusable
+      else ': ' ~ found[0] | upper ~ ', ' ~ found[1] ~ ' bits' }}.
+      ssh_key_type and ssh_key_bits ask for {{ ssh_key_type | upper }}{{
+      '' if ssh_key_type == 'ed25519' else ', ' ~ ssh_key_size ~ ' bits' }}.
+      {{ 'The collection never replaces such a key.' if unusable else
+      'strict_ssh_keys is off, so it is not replaced.' }}
+      {% if adoptable %}To use the existing key, set ssh_key_bits: {{ found[1] }}
+      for this host. {% endif %}To keep it and use another, set ssh_key_type to
+      {{ other_types | join(' or ') }} for this host. Or move the key aside{{
+      '.' if unusable else ', or turn strict_ssh_keys on to let the collection
+      replace it.' }} See "SSH Key Already Exists" in docs/troubleshooting/backup.md.
+    quiet: true
+  vars:
+    path: "{{ os_home }}/.ssh/{{ ssh_key_file }}"
+    found: "{{ ssh_key_existing.stdout.split() }}"
+    unusable: "{{ found[0] == 'unusable' }}"
+    adoptable: >-
+      {{ not unusable and found[0] == ssh_key_type and
+         (ssh_key_type == 'ecdsa' and found[1] | int in (256, 384, 521) or
+          ssh_key_type == 'rsa' and found[1] | int >= 3072) }}
+    other_types: "{{ ['ecdsa', 'rsa', 'ed25519'] | reject('eq', ssh_key_type) | list }}"
+
 # A key already at this path is kept when it matches ssh_key_type and
-# ssh_key_size, and replaced when it does not, so changing ssh_key_bits gives
-# the user a new key rather than leaving the old size in place. Ed25519 keys have
-# one size, so none is passed for them.
+# ssh_key_size. One that does not is replaced, so changing ssh_key_bits gives
+# the user a new key rather than leaving the old size in place; the check above
+# lets that through only under strict_ssh_keys, and fail is the module's own
+# refusal should anything slip past it. Ed25519 keys have one size, so none is
+# passed for them.
 
 - name: Create an SSH key for this server if it doesn't already have one
   openssh_keypair:
     path: "{{ os_home }}/.ssh/{{ ssh_key_file }}"
     type: "{{ ssh_key_type }}"
     size: "{{ omit if ssh_key_type == 'ed25519' else ssh_key_size | int }}"
+    regenerate: "{{ 'partial_idempotence' if strict_ssh_keys | bool else 'fail' }}"
   become: true
   become_user: "{{ os_user }}"
 
@@ -37,15 +99,23 @@
 # adds it back and reports a change. sshd -T prints the HostKey paths sshd
 # uses, in its own order, and ssh-keygen gives the public half of each.
 #
-# Where sshd -T fails, as it can on a host whose sshd is not the one Ansible
-# reached, nothing is recorded, and setup_backrest falls back on the facts.
+# sshd -T lists every default path when sshd_config names none, whether or not
+# the file exists, and sshd skips a missing one, so a path ssh-keygen cannot
+# read is skipped here too. Only a failure of sshd -T itself, as on a host
+# whose sshd is not the one Ansible reached, records nothing, and then
+# setup_backrest falls back on the facts.
+#
+# HostKeyAlgorithms in sshd_config does not matter here: sshd still sends a
+# key of a type it excludes there, and ssh keeps it in known_hosts. What the
+# connecting ssh accepts does matter, and setup_backrest checks that on the
+# connecting host.
 
 - name: Read the SSH host keys sshd presents
   shell: |
     set -o pipefail
     /usr/sbin/sshd -T | awk '$1 == "hostkey" { print $2 }' |
       while read -r key; do
-        ssh-keygen -y -f "$key" | awk '{ print $1, $2 }'
+        ssh-keygen -y -f "$key" 2>/dev/null | awk '{ print $1, $2 }' || true
       done
   args:
     executable: /bin/bash

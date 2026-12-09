@@ -17,13 +17,33 @@
 # the scan's lines sorted. Handing known_hosts every key a scan returned, in
 # the order they arrived, made the result change from one scan to the next.
 #
+# Of those, only the types known_hosts_user's ssh accepts from each target are
+# pinned, as ssh -G resolves HostKeyAlgorithms for that user and target. A site
+# may refuse a type in the client's configuration alone, as RHEL's
+# crypto-policies can, and ssh's UpdateHostKeys removes a known key of a type
+# it refuses after the first connection, so pinning it would make each run add
+# it back. An RSA key is accepted under any of its three signature algorithms.
+# Where ssh -G gives no answer, every key is kept.
+#
 # known_hosts takes one key per call and keeps keys of different types side by
 # side, so each key is its own call. The keys are kept as JSON: a set_fact that
 # builds a list with statements, as this one must, gives back a string.
 
+- name: Read the SSH host key types {{ known_hosts_user }} accepts from {{ known_hosts_label }}
+  shell: ssh -G {{ item | quote }} | awk '$1 == "hostkeyalgorithms" { print $2 }'
+  loop: "{{ known_hosts_targets }}"
+  register: known_hosts_accepted
+  changed_when: false
+  become: true
+  become_user: "{{ known_hosts_user }}"
+
 - name: Gather the SSH host keys of {{ known_hosts_label }}
   set_fact:
     known_host_keys: >-
+      {%- set accepted = dict(known_hosts_accepted.results | map(attribute='item')
+                              | zip(known_hosts_accepted.results
+                                    | map(attribute='stdout', default=''))) -%}
+      {%- set rsa_algs = ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa'] -%}
       {%- set ns = namespace(lines=[]) -%}
       {%- for host in known_hosts_targets -%}
         {%- set target = hostvars[host] | default({}) -%}
@@ -45,13 +65,22 @@
                                        ~ (host | quote) ~ " 2>/dev/null"
                                        ~ " | grep -v '^#' | sort").splitlines() -%}
         {%- endif -%}
-        {%- set ns.lines = ns.lines + found.lines -%}
+        {%- set algs = (accepted[host] | default('')).split(',') | select | list -%}
+        {%- for line in found.lines -%}
+          {%- set type = line.split()[1] -%}
+          {%- if not algs or type in algs
+                or type == 'ssh-rsa' and algs | select('in', rsa_algs) | list -%}
+            {%- set ns.lines = ns.lines + [line] -%}
+          {%- endif -%}
+        {%- endfor -%}
       {%- endfor -%}
       {{ ns.lines | to_json }}
 
 # A host with no keys at all would leave nothing pinned, and the repository
-# would fail at its first connection with nothing to say why. A scan refused by
-# the target, or a name that does not resolve from here, is the usual cause.
+# would fail at its first connection with nothing to say why. For a host outside
+# the inventory, a scan refused by the target, or a name that does not resolve
+# from here, is the usual cause. Otherwise, the target's sshd presents no type
+# the connecting ssh accepts.
 
 - name: Ensure every one of {{ known_hosts_label }} has an SSH host key
   assert:
@@ -59,10 +88,15 @@
     - known_host_keys | from_json
       | select('match', (item | regex_escape) ~ ' ') | list | length > 0
     fail_msg: >-
-      No SSH host key was found for {{ item }}. It is not in the inventory, so
-      its keys were scanned for with ssh-keyscan from the Ansible controller,
-      and the scan returned none. Check that the controller can reach port 22
-      on {{ item }} under that name.
+      No SSH host key of a type that {{ known_hosts_user }}'s ssh on
+      {{ inventory_hostname }} accepts was found for {{ item }}. {{
+      'Its keys were read from its sshd, or from its gathered facts.'
+      if item in groups.all else
+      'It is not in the inventory, so its keys were scanned for with
+      ssh-keyscan from the Ansible controller. Check that the controller can
+      reach port 22 on ' ~ item ~ ' under that name.' }} Compare the
+      hostkeyalgorithms that ssh -G {{ item }} prints for that user with the
+      host key types the sshd of {{ item }} presents.
     quiet: true
   loop: "{{ known_hosts_targets }}"
 
