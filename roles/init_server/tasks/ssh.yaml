@@ -134,7 +134,9 @@
 # marker can only be recognized by its contents, so the public half of each one
 # still on this host is read and kept for setup_backrest, which removes it from
 # the hosts that authorized it. A file with the current key's name is the
-# current key, whatever it once was, and is never read as an old one.
+# current key, whatever it once was, and is never read as an old one. A file
+# that does not hold at least a type and a key, such as an empty one, names no
+# key to remove and is passed over.
 
 - name: Find SSH keys this server was given before the current one
   stat:
@@ -162,4 +164,5 @@
     ssh_stale_public_keys: >-
       {{ ssh_legacy_key_read.results | default([])
          | selectattr('content', 'defined') | map(attribute='content')
-         | map('b64decode') | map('trim') | list }}
+         | map('b64decode') | map('trim') | select('match', '\S+\s+\S+')
+         | list }}

@@ -100,8 +100,10 @@ but creates and removes no keys.
     - The new `strict_ssh_keys` parameter, on by default, removes keys the
       collection authorized and has since replaced. It finds them by that
       comment, and finds the Ed25519 keys of earlier releases by the contents
-      of `~/.ssh/id_ed25519.pub`. Entries the collection did not add are not
-      touched.
+      of `~/.ssh/id_ed25519.pub`. Since earlier releases added no comment, an
+      entry holding one of those keys is removed whatever its comment, even
+      one the site added itself. Entries for any other key that the
+      collection did not add are not touched.
     - With `strict_ssh_keys` on, `init_server` replaces a key already at
       `~/.ssh/id_<ssh_key_type>` that is of another type or size, and that
       private key is lost. With it off, `init_server` stops on that host

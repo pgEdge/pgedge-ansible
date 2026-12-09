@@ -53,8 +53,10 @@
 
   # Keys from before entries were marked can only be found by their contents,
   # which init_server read from the files those keys still occupy on each host.
-  # A host's old key can be another host's current one, when both were cloned
-  # from one image, and that key stays.
+  # authorized_key matches the key alone, so an entry the site added for one of
+  # these keys goes too, whatever its comment. A host's old key can be another
+  # host's current one, when both were cloned from one image, and that key
+  # stays.
 
   - name: Remove old SSH keys of {{ authorize_label }} from {{ authorize_user }}
     authorized_key:

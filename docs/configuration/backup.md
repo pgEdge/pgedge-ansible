@@ -138,15 +138,17 @@ ssh_key_bits: 3072
 Every `authorized_keys` entry the collection adds carries the comment
 `pgedge-ansible:<host>`, naming the inventory host whose key it is. A key that
 two hosts hold, as when both were cloned from one image, has one entry, named
-for the first of them in the inventory. With this
-parameter on, an entry with that comment that does not hold the host's current
-key is removed. Entries without the comment are not touched.
+for the first of them in the inventory. With this parameter on, an entry with
+that comment that does not hold the host's current key is removed.
 
 Entries added before the comment existed are found by their contents instead.
 Before ECDSA became the default, the collection created only
 `~/.ssh/id_ed25519`. When `ssh_key_type` is no longer `ed25519`, the public key
 still in that file is removed from the `authorized_keys` files the collection
-manages.
+manages, whatever comment its entry carries. An entry the site added for that
+same key is removed too. A key that another host in the zone still uses as its
+current key stays. Entries for any other key that the collection did not add
+are not touched.
 
 `init_server` creates each key at `~/.ssh/id_<ssh_key_type>`. A key already at
 that path of another type or size is replaced when this parameter is on, even

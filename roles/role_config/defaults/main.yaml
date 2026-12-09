@@ -209,8 +209,9 @@ ssh_key_bits: ""
 # what it no longer uses. With it on, a key the collection authorized that has
 # since been replaced -- by a change of ssh_key_type or ssh_key_bits -- is taken
 # out of every authorized_keys file it was added to, so the old key stops
-# granting access the moment the new one does. Entries the collection did not
-# add are never touched.
+# granting access the moment the new one does. A key from before entries were
+# marked is found by its contents, so an entry for it is removed whatever its
+# comment, the site's own included. Entries for any other key are not touched.
 #
 # It also lets init_server replace a key already at ~/.ssh/id_<ssh_key_type>
 # that is of another type or size, the user's own included, and that private
