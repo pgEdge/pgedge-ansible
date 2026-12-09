@@ -95,7 +95,8 @@ but creates and removes no keys.
       256, 384 or 521, and an RSA size below 3072.
     - Each `authorized_keys` entry the collection adds now carries the
       comment `pgedge-ansible:<host>`, naming the inventory host whose key it
-      is.
+      is. A key that two hosts hold has one entry, named for the first of
+      them.
     - The new `strict_ssh_keys` parameter, on by default, removes keys the
       collection authorized and has since replaced. It finds them by that
       comment, and finds the Ed25519 keys of earlier releases by the contents
@@ -103,11 +104,14 @@ but creates and removes no keys.
       touched.
     - With `strict_ssh_keys` on, `init_server` replaces a key already at
       `~/.ssh/id_<ssh_key_type>` that is of another type or size, and that
-      private key is lost. With it off, `init_server` stops before it changes
-      any key and says how to proceed: use the existing key by setting
-      `ssh_key_bits` for that host, use another type, move the key aside, or
-      turn `strict_ssh_keys` on. A key protected by a passphrase is never
+      private key is lost. With it off, `init_server` stops on that host
+      before it changes the key and says how to proceed: use the existing key
+      by setting `ssh_key_bits` for that host, use another type, move the key
+      aside, or turn `strict_ssh_keys` on. A key protected by a passphrase is never
       replaced.
+    - The collection now requires `community.crypto` 2.13.0 or later, the
+      first release whose `openssh_keypair` creates a missing key while
+      refusing to replace an existing one.
 
 ### Fixed
 

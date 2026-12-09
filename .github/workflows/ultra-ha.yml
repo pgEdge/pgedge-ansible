@@ -547,9 +547,10 @@ jobs:
       REPO_ARGS: >-
         ${{ inputs.repo != 'pgedge' && format('-e @tests/vars/repo-{0}.yml -e repo_name={1}', inputs.repo, inputs.environment) || '' }}
       # Everything every playbook in the scenarios takes; the script adds the
-      # base inventory and the zone-join layers itself.
+      # base inventory, the zone-join layers and --private-key "$SSH_KEY"
+      # itself. A value here is not shell code, so "$SSH_KEY" in it would reach
+      # ansible-playbook as it stands, quotes and all.
       JOIN_ARGS: >-
-        --private-key "$SSH_KEY"
         -e repo_environment=${{ inputs.environment }}
       ZONE_JOIN_LEVEL: ${{ inputs.zone_join }}
     steps:

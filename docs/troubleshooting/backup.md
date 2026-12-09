@@ -56,8 +56,8 @@ one, and the collection will not replace it. This is usually
 `backup_repo_user` on a backup server, which is the Ansible login user by
 default and may have keys of its own. With `strict_ssh_keys` off, a key of
 another type or size is not replaced. A key that cannot be read without a
-passphrase, or at all, is never replaced. The run stops before it creates or
-replaces any key.
+passphrase, or at all, is never replaced. The run stops on that host before it
+changes the key, which stays as it is.
 
 **Solution:** Choose one of the following, setting the variable for that host
 alone in the inventory:

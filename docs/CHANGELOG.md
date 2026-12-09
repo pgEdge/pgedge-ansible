@@ -27,7 +27,8 @@ in full.
   collection has replaced from `authorized_keys` and lets `init_server`
   replace an existing key of another type or size; with it off,
   `init_server` stops on such a key instead. Set `ssh_key_type: ed25519` to
-  keep the keys of an existing cluster. (#89)
+  keep the keys of an existing cluster. The collection now requires
+  `community.crypto` 2.13.0 or later. (#89)
 
 ### Fixed
 

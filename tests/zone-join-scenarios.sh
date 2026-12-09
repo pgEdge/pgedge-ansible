@@ -6,10 +6,13 @@
 #   tests/zone-join-scenarios.sh <topology> <scenario> [ansible-playbook args...]
 #
 #   topology  simple-cluster | ultra-ha
-#   args      everything the deployment needs beyond the base inventory and
-#             the zone-join layers, which this adds itself: the repository's
-#             inventory layer, --private-key, -e repo_environment=..., the
+#   args      everything the deployment needs beyond the base inventory, the
+#             zone-join layers and the private key, which this adds itself:
+#             the repository's inventory layer, -e repo_environment=..., the
 #             DCS's variables and so on. Passed to every playbook run here.
+#
+# SSH_KEY names the private key Ansible and this script log in with,
+# tests/.ssh/id_ecdsa unless it is set.
 #
 # Every run uses tests/inventories/<topology>.yml with zone-join.yml layered
 # on; once the new zones are in play, simple-zone-join.yml or
@@ -96,7 +99,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-SSH_KEY="$SCRIPT_DIR/.ssh/id_ecdsa"
+SSH_KEY="${SSH_KEY:-$SCRIPT_DIR/.ssh/id_ecdsa}"
 cd "$PROJECT_DIR"
 
 TOPOLOGY="${1:-}"
@@ -136,7 +139,8 @@ BASE_INVENTORY="$SCRIPT_DIR/inventories/$TOPOLOGY.yml"
 PLAYBOOK="$SCRIPT_DIR/playbooks/$TOPOLOGY.yml"
 REMOVE_PLAYBOOK="$PROJECT_DIR/sample-playbooks/remove-zone/playbook.yaml"
 # Without and with the new zones' hosts.
-BEFORE=(-i "$BASE_INVENTORY" "${ARGS[@]}" -i "$SCRIPT_DIR/inventories/zone-join.yml")
+BEFORE=(-i "$BASE_INVENTORY" --private-key "$SSH_KEY" "${ARGS[@]}"
+  -i "$SCRIPT_DIR/inventories/zone-join.yml")
 WITH=("${BEFORE[@]}" -i "$JOIN_LAYER")
 # Ansible only warns about an inventory it cannot find, and would run on
 # without the new zones.

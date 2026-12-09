@@ -7,47 +7,66 @@
 # ssh_key_marker_prefix. That marker is what lets strict_ssh_keys find an entry
 # the collection added once its key has been replaced, by a change of
 # ssh_key_type or ssh_key_bits, without touching the site's own entries.
+#
+# Two hosts can hold the same key, as when they were cloned from one image with
+# the key already in place. authorized_keys has one entry per key, so a key is
+# authorized once, marked with the first host in authorize_hosts that holds it.
+# Marking it once per host would rewrite the comment on every run, and a run
+# would never report that nothing changed.
 
-- name: Allow SSH access to {{ authorize_user }} from {{ authorize_label }}
-  authorized_key:
-    user: "{{ authorize_user }}"
-    key: "{{ lookup('file', 'host-keys/' + item) }}"
-    comment: "{{ ssh_key_marker_prefix ~ item }}"
-    state: present
-  loop: "{{ authorize_hosts }}"
+- name: Authorize the SSH keys of {{ authorize_label }} for {{ authorize_user }}
   become: true
-
-# An entry marked as a host's that does not hold that host's current key is a
-# key the host no longer has. authorized_key cannot find entries by comment, so
-# these are matched as lines: the host's marker at the end, and anywhere before
-# it anything but the current key's material.
-
-- name: Remove replaced SSH keys of {{ authorize_label }} from {{ authorize_user }}
-  lineinfile:
-    path: "~{{ authorize_user }}/.ssh/authorized_keys"
-    regexp: >-
-      ^(?!.*\s{{ current_key | regex_escape }}\s).*\s{{
-      (ssh_key_marker_prefix ~ item) | regex_escape }}$
-    state: absent
   vars:
-    current_key: "{{ lookup('file', 'host-keys/' + item).split()[1] }}"
-  loop: "{{ authorize_hosts }}"
-  become: true
-  when: strict_ssh_keys | bool
+    # The key material of each host in authorize_hosts, in the same order: the
+    # second field of its public key, without the type or comment.
+    authorize_key_bodies: >-
+      {{ query('file', *(authorize_hosts | map('regex_replace', '^', 'host-keys/')))
+         | map('split') | map(attribute=1) | list }}
+  block:
+  - name: Allow SSH access to {{ authorize_user }} from {{ authorize_label }}
+    authorized_key:
+      user: "{{ authorize_user }}"
+      key: "{{ lookup('file', 'host-keys/' + item) }}"
+      comment: "{{ ssh_key_marker_prefix ~ item }}"
+      state: present
+    loop: "{{ authorize_hosts }}"
+    loop_control:
+      index_var: host_index
+    when: authorize_key_bodies.index(authorize_key_bodies[host_index]) == host_index
 
-# Keys from before entries were marked can only be found by their contents,
-# which init_server read from the files those keys still occupy on each host.
+  # An entry marked as a host's that does not hold that host's current key is a
+  # key the host no longer has. authorized_key cannot find entries by comment,
+  # so these are matched as lines: the host's marker at the end, and anywhere
+  # before it anything but the current key's material.
 
-- name: Remove old SSH keys of {{ authorize_label }} from {{ authorize_user }}
-  authorized_key:
-    user: "{{ authorize_user }}"
-    key: "{{ item }}"
-    state: absent
-  loop: >-
-    {{ authorize_hosts | map('extract', hostvars)
-       | map(attribute='ssh_stale_public_keys', default=[])
-       | flatten | unique | list }}
-  loop_control:
-    label: "{{ item.split()[0:2] | join(' ') | truncate(40) }}"
-  become: true
-  when: strict_ssh_keys | bool
+  - name: Remove replaced SSH keys of {{ authorize_label }} from {{ authorize_user }}
+    lineinfile:
+      path: "~{{ authorize_user }}/.ssh/authorized_keys"
+      regexp: >-
+        ^(?!.*\s{{ authorize_key_bodies[host_index] | regex_escape }}\s).*\s{{
+        (ssh_key_marker_prefix ~ item) | regex_escape }}$
+      state: absent
+    loop: "{{ authorize_hosts }}"
+    loop_control:
+      index_var: host_index
+    when: strict_ssh_keys | bool
+
+  # Keys from before entries were marked can only be found by their contents,
+  # which init_server read from the files those keys still occupy on each host.
+  # A host's old key can be another host's current one, when both were cloned
+  # from one image, and that key stays.
+
+  - name: Remove old SSH keys of {{ authorize_label }} from {{ authorize_user }}
+    authorized_key:
+      user: "{{ authorize_user }}"
+      key: "{{ item }}"
+      state: absent
+    loop: >-
+      {{ authorize_hosts | map('extract', hostvars)
+         | map(attribute='ssh_stale_public_keys', default=[])
+         | flatten | unique | list }}
+    loop_control:
+      label: "{{ item.split()[0:2] | join(' ') | truncate(40) }}"
+    when:
+    - strict_ssh_keys | bool
+    - item.split()[1] not in authorize_key_bodies

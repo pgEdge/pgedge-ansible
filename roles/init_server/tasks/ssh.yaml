@@ -12,8 +12,8 @@
 # created, or one the user made for themselves, since backup_repo_user is the
 # login user by default. One that matches ssh_key_type and ssh_key_size is used
 # as it is. One that does not is replaced only under strict_ssh_keys, which
-# hands the collection these keys; without it, the run stops here and says
-# what to change, before any key is created or replaced. A key that cannot be
+# hands the collection these keys; without it, the run stops here on this host
+# and says what to change, before the key is replaced. A key that cannot be
 # read without a passphrase, or at all, is never replaced: someone made it on
 # purpose, and the collection cannot tell what it was for.
 #

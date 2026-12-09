@@ -136,7 +136,9 @@ ssh_key_bits: 3072
   when the new one starts.
 
 Every `authorized_keys` entry the collection adds carries the comment
-`pgedge-ansible:<host>`, naming the inventory host whose key it is. With this
+`pgedge-ansible:<host>`, naming the inventory host whose key it is. A key that
+two hosts hold, as when both were cloned from one image, has one entry, named
+for the first of them in the inventory. With this
 parameter on, an entry with that comment that does not hold the host's current
 key is removed. Entries without the comment are not touched.
 
@@ -149,8 +151,8 @@ manages.
 `init_server` creates each key at `~/.ssh/id_<ssh_key_type>`. A key already at
 that path of another type or size is replaced when this parameter is on, even
 one the user made for themselves, and that private key is lost. When this
-parameter is off, `init_server` stops before it changes any key, and says what
-to set instead; see
+parameter is off, `init_server` stops on that host before it changes the key,
+and says what to set instead; see
 [SSH Key Already Exists](../troubleshooting/backup.md#ssh-key-already-exists).
 A key that cannot be read without a passphrase is never replaced, and no other
 private key is ever deleted.
@@ -527,6 +529,8 @@ The key type does not make SSH resistant to a quantum computer. ECDSA, RSA and
 Ed25519 are all classical. Protection comes from the key exchange, which
 `sshd` and `ssh` negotiate. OpenSSH 10.0 and later prefer the hybrid
 `mlkem768x25519-sha256` exchange by default, and OpenSSH 9.0 and later offer
-`sntrup761x25519-sha512`. The collection does not manage the SSH configuration
-of its hosts. Set `KexAlgorithms` in `sshd_config` and `ssh_config` to require
-a hybrid exchange where the installed OpenSSH supports one.
+`sntrup761x25519-sha512@openssh.com`, which OpenSSH 9.9 and later also accept
+as `sntrup761x25519-sha512`. The collection does not manage the SSH
+configuration of its hosts. Set `KexAlgorithms` in `sshd_config` and
+`ssh_config` to require a hybrid exchange where the installed OpenSSH supports
+one.
