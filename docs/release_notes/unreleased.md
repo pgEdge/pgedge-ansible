@@ -35,6 +35,31 @@ To keep the Ed25519 keys, set `ssh_key_type: ed25519` under `all` before
 upgrading. The first run still tags the existing entries and adds host keys,
 but creates and removes no keys.
 
+The ColdFront roles now follow ColdFront 1.0.0; see [Changed](#changed). A
+cluster where v2.3.0 or an earlier release set up ColdFront runs a beta of
+ColdFront, because those releases cannot set up 1.0.0, and ColdFront cannot
+bring a beta's database forward. Every beta and 1.0.0 call the extension's
+version `1.0`, so `ALTER EXTENSION coldfront UPDATE` changes nothing, and
+1.0.0's library calls SQL functions that a beta's database lacks. This
+release does not check for such a cluster and cannot update one, so keep it
+on v2.3.0, with its ColdFront packages at the beta. `update_software`
+updates the `pgedge-` packages on a pgEdge node, ColdFront's among them, in
+v2.3.0 as in this release, so leave `permit_software_updates` unset in any
+run against that cluster.
+
+Releases v2.1.0 through v2.3.0 wrote the configuration of ColdFront's
+archiver, partitioner and compactor to `/etc/pgedge/coldfront/config.yaml`
+on each pgEdge node, with `db_password` and the object store's access key
+and secret key in it. Each run that changed the file kept the version it
+replaced beside it, as `config.yaml.*~`. On RHEL the `pgedge-coldfront`
+package of a beta before 1.0.0-beta3 installed the file as a configuration
+file, so updating or removing that package renames it
+`config.yaml.rpmsave`. This release neither reads nor removes any of these
+files, and neither does `wipe_cluster`. Delete them by hand once a host no
+longer runs a ColdFront beta. Change any scheduled run of a tool that passes
+`--config` with that file to take its connection from the service file
+instead, as [Changed](#changed) describes.
+
 ## Changes
 
 ### Added
