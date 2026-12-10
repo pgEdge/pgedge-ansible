@@ -174,7 +174,10 @@ connection without a password of its own. Both files belong to the
 read them. `init_server` refuses a `coldfront_db` or `db_user` that has a
 line break or white space at either end, which a service file cannot hold,
 and a password the tools connect with that has a line break or white space
-at its end, which the password file cannot hold.
+at its end, which the password file cannot hold. In mesh mode it also
+refuses a `db_user` or `pgedge_user` of `*`, which the password file would
+treat as any user, so that role's password would be sent for the other
+role's connections.
 
 Run the tools as the `coldfront` OS user, with `PGSERVICEFILE` naming the
 file and `PGSERVICE` the service. `psql` reads the same two variables. In

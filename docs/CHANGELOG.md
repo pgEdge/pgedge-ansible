@@ -44,8 +44,9 @@ in full.
   timeout is not below the window. (#86)
 - `init_server` refuses `coldfront_db` in `db_names` outside mesh mode, a
   `coldfront_db` or `db_user` with a line break or with white space at
-  either end, and a password ColdFront's tools connect with that has a line
-  break or white space at its end. (#86)
+  either end, a password ColdFront's tools connect with that has a line
+  break or white space at its end, and in mesh mode a `db_user` or
+  `pgedge_user` of `*`. (#86)
 
 ### Fixed
 

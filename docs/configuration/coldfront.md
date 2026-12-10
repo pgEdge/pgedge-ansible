@@ -205,7 +205,9 @@ database and extensions.
   either end, which the libpq service file of the archiver, partitioner
   and compactor cannot hold, or with a `db_password`, or in mesh mode a
   `pgedge_password`, that has a line break or white space at its end,
-  which their password file cannot hold.
+  which their password file cannot hold. In mesh mode it also refuses a
+  `db_user` or `pgedge_user` of `*`, which that file would treat as any
+  user.
   `install_coldfront` has to run before `setup_postgres`, which restarts
   Postgres to load the libraries, one node at a time, unless
   `pg_allow_restart` is `false`. `setup_coldfront_db` then creates

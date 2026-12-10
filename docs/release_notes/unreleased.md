@@ -177,7 +177,11 @@ but creates and removes no keys.
   with white space at either end, which the tools' service file cannot
   hold, and a `db_password`, or in mesh mode a `pgedge_password`, with a
   line break or with white space at its end, which their password file
-  cannot hold. (#86)
+  cannot hold. In mesh mode it also refuses a `db_user` or `pgedge_user` of
+  `*`. The password file holds an entry for each of them, and libpq and pgx
+  use the first entry that matches and treat a user of `*` as any user, so
+  that role's password would be sent for the other role's connections.
+  (#86)
 
 ### Fixed
 

@@ -871,6 +871,36 @@
   - coldfront_enabled | bool
   - inventory_hostname in (groups.pgedge | default([]))
 
+# In mesh mode the password file setup_coldfront writes holds an entry for
+# db_user and one for pgedge_user. libpq and pgx both use the first entry that
+# matches, and read a user field of * as any user, so an entry for a role named
+# * also matches the other role's connections. Its password is sent for them
+# at once if db_user is *, because that entry comes first, and after the next
+# change to db_password if pgedge_user is *, because lineinfile writes the new
+# db_user entry at the end of the file. Escaping the * does not help, since pgx
+# unescapes only a backslash or a colon and would read \* as a role named \*.
+
+- name: Ensure no role in ColdFront's password file is named *
+  assert:
+    that:
+    - wildcards | length == 0
+    fail_msg: >-
+      {{ wildcards | join(' and ') }} on {{ inventory_hostname }}
+      {{ 'is' if wildcards | length == 1 else 'are' }} "*", which the
+      password file ColdFront's tools connect with reads as any user. In mesh
+      mode that file holds an entry for db_user and one for pgedge_user, so
+      the password of a role named "*" would be sent for the other role's
+      connections as well. Give the role another name.
+  vars:
+    wildcards: >-
+      {{ {'db_user': db_user, 'pgedge_user': pgedge_user}
+         | dict2items | selectattr('value', 'equalto', '*')
+         | map(attribute='key') | list }}
+  when:
+  - coldfront_enabled | bool
+  - coldfront_mesh | bool
+  - inventory_hostname in (groups.pgedge | default([]))
+
 - name: Ensure the Lakekeeper catalog password has been changed
   assert:
     that:
