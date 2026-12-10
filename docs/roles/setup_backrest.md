@@ -83,6 +83,7 @@ This role uses the following parameters from the inventory file:
 | `backup_host` | Backup server hostname; auto-detected from the `backup` group. |
 | `backup_user` | Backup database user (default: `backrest`). |
 | `backup_password` | Password for the backup database user. |
+| `strict_ssh_keys` | Remove replaced SSH keys from `authorized_keys` (default: `true`). |
 | `full_backup_count` | Number of full backups to retain. |
 | `diff_backup_count` | Number of differential backups to retain. |
 | `backup_repo_params` | Dictionary with S3 parameters for S3-based backups. |
@@ -106,7 +107,9 @@ When the role runs on pgedge hosts, it performs the following steps:
 1. Generate `/etc/pgbackrest/pgbackrest.conf` with stanza settings and
    repository connection details based on `backup_repo_type`.
 2. For SSH mode, authorize the backup server's SSH public key for the
-   `postgres` user and add the backup server to that user's `known_hosts`.
+   `postgres` user and add the host keys the backup server presents, of the
+   types that user's `ssh` accepts, to its `known_hosts`. With `strict_ssh_keys`, remove the backup server's replaced
+   keys from `authorized_keys`.
 The archive commands are not set here. An HA cluster gets them from the Patroni
 configuration template, which is the only place they can live and survive a
 recovery — a value patched into the Patroni configuration store is lost when the
@@ -158,8 +161,9 @@ When the role runs on dedicated backup hosts, it performs the following steps:
 
 1. Generate `pgbackrest.conf` with a multi-node stanza listing all Postgres
    nodes in the zone.
-2. Authorize SSH keys from all Postgres nodes and create `.pgpass` for
-   database connections.
+2. Authorize SSH keys from all Postgres nodes, add the host keys each node
+   presents, of the types the user's `ssh` accepts, to `known_hosts`, and create `.pgpass` for database connections. With
+   `strict_ssh_keys`, remove the nodes' replaced keys from `authorized_keys`.
 
 ### S3 Repository Configuration
 
@@ -239,10 +243,10 @@ This role generates and modifies the following files on inventory hosts:
 | `/etc/pgbackrest/pgbackrest.conf` | New | PgBackRest configuration file with stanza settings, repository configuration, and encryption parameters. |
 | `/etc/pgbackrest/pgbackrest.conf.<pid>.<date>~` | New | The previous `pgbackrest.conf`, kept each time the role replaces it. |
 | `/var/log/pgbackrest/` | Modified | PgBackRest log directory, owned by the user that runs PgBackRest. |
-| `~postgres/.ssh/authorized_keys` | Modified | The backup server's SSH public key, on pgEdge nodes in SSH mode. |
-| `~postgres/.ssh/known_hosts` | Modified | SSH host keys of the backup server, on pgEdge nodes in SSH mode. |
-| `~<backup_repo_user>/.ssh/authorized_keys` | Modified | SSH public keys of the zone's pgEdge nodes, on the backup server. |
-| `~<backup_repo_user>/.ssh/known_hosts` | Modified | SSH host keys of the zone's pgEdge nodes, on the backup server. |
+| `~postgres/.ssh/authorized_keys` | Modified | The backup server's SSH public key, on pgEdge nodes in SSH mode. With `strict_ssh_keys`, replaced keys are removed. |
+| `~postgres/.ssh/known_hosts` | Modified | The SSH host keys the backup server's `sshd` presents, on pgEdge nodes in SSH mode. |
+| `~<backup_repo_user>/.ssh/authorized_keys` | Modified | SSH public keys of the zone's pgEdge nodes, on the backup server. With `strict_ssh_keys`, replaced keys are removed. |
+| `~<backup_repo_user>/.ssh/known_hosts` | Modified | The SSH host keys the `sshd` of each of the zone's pgEdge nodes presents, on the backup server. |
 | `~<backup_repo_user>/.pgpass` | Modified | Backup user credentials for automated authentication, on the backup server. |
 
 ## Idempotency

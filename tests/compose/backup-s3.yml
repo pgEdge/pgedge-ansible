@@ -31,6 +31,7 @@ services:
       MINIO_ROOT_USER: pgedge-test
       MINIO_ROOT_PASSWORD: TestS3Secret987
     entrypoint: ["/bin/bash", "-ec"]
+    # P-384 keys and SHA-384 signatures, as current NSA guidance names for TLS.
     # The SAN carries the service name, which is the endpoint the nodes use.
     # PgBackRest matches the endpoint against the certificate's DNS names, so
     # an IP address alone would not verify.
@@ -39,13 +40,14 @@ services:
         mkdir -p /certs /data
         cd /certs
         if [ ! -f public.crt ]; then
-          openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+            -sha384 -nodes -days 30 \
             -subj "/CN=pgEdge test S3 CA" -keyout ca.key -out ca.crt
-          openssl req -newkey rsa:2048 -nodes -subj "/CN=minio" \
-            -keyout private.key -out minio.csr
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 \
+            -nodes -subj "/CN=minio" -keyout private.key -out minio.csr
           echo "subjectAltName=DNS:minio,IP:192.168.6.21" > san.ext
           openssl x509 -req -in minio.csr -CA ca.crt -CAkey ca.key \
-            -CAcreateserial -days 30 -extfile san.ext -out public.crt
+            -CAcreateserial -days 30 -sha384 -extfile san.ext -out public.crt
         fi
         minio server /data --address :9000 --certs-dir /certs &
         until mc --insecure alias set local https://127.0.0.1:9000 \

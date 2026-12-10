@@ -3,6 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# The key Ansible and the checks log in to the containers with. ECDSA P-384,
+# as the collection now gives its own users by default.
+SSH_KEY="$SCRIPT_DIR/.ssh/id_ecdsa"
 
 usage() {
   echo "Usage: $0 <scenario> <os> [dcs] [backup] [coldfront] [mesh] [repo] [--keep]"
@@ -221,13 +224,13 @@ python3 "$SCRIPT_DIR/render/check-repos.py"
 # Step 1: Generate SSH keypair and copy to Docker build context
 echo "==> Step 1: Ensuring SSH keypair exists..."
 mkdir -p "$SCRIPT_DIR/.ssh"
-if [ ! -f "$SCRIPT_DIR/.ssh/id_ed25519" ]; then
-  ssh-keygen -t ed25519 -f "$SCRIPT_DIR/.ssh/id_ed25519" -N "" -q
+if [ ! -f "$SSH_KEY" ]; then
+  ssh-keygen -t ecdsa -b 384 -f "$SSH_KEY" -N "" -q
   echo "    Generated new SSH keypair"
 else
   echo "    Using existing SSH keypair"
 fi
-cp "$SCRIPT_DIR/.ssh/id_ed25519.pub" "$SCRIPT_DIR/docker/authorized_keys"
+cp "$SSH_KEY.pub" "$SCRIPT_DIR/docker/authorized_keys"
 
 # Step 2: Build containers
 echo "==> Step 2: Building Docker images..."
@@ -246,7 +249,7 @@ MAX_WAIT=60
 
 for host in $HOSTS; do
   ELAPSED=0
-  while ! ssh -i "$SCRIPT_DIR/.ssh/id_ed25519" \
+  while ! ssh -i "$SSH_KEY" \
     -o StrictHostKeyChecking=no \
     -o UserKnownHostsFile=/dev/null \
     -o ConnectTimeout=2 \
@@ -282,7 +285,7 @@ fi
 if [ "$BACKUP" = "s3" ]; then
   echo "==> Step 4c: Preparing the S3 repository..."
   "$SCRIPT_DIR/prepare-s3.sh" "$PROJECT_NAME" "${COMPOSE_ARGS[@]}" -- \
-    "${INVENTORY_ARGS[@]}" --private-key "$SCRIPT_DIR/.ssh/id_ed25519"
+    "${INVENTORY_ARGS[@]}" --private-key "$SSH_KEY"
 fi
 
 # Step 4d: Wait for ColdFront's object store bucket
@@ -323,9 +326,31 @@ echo "==> Step 7: Running playbook: $PLAYBOOK"
 ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
   "$PLAYBOOK" \
   "${INVENTORY_ARGS[@]}" \
-  --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+  --private-key "$SSH_KEY" \
   "${EXTRA_VARS[@]}" \
   -v
+
+# Step 7a: A run asking for SSH keys of another size, with strict_ssh_keys
+# off, must refuse to replace the keys the deployment created. Then the keys
+# go to Ed25519 and back, and each key replaced must stop being authorized.
+# Before the idempotence check, which then shows the cluster settled. Only on
+# Ultra-HA with an SSH repository, the scenario with backup servers.
+if [ "$SCENARIO" = "ultra-ha" ] && [ "$BACKUP" = "ssh" ]; then
+  echo "==> Step 7a: Checking init_server refuses to replace existing SSH keys..."
+  "$SCRIPT_DIR/check-ssh-key-refusal.sh" \
+    "$INVENTORY" \
+    "$PLAYBOOK" \
+    "${INVENTORY_ARGS[@]:2}" \
+    --private-key "$SSH_KEY" \
+    "${EXTRA_VARS[@]}"
+  echo "==> Step 7a2: Checking replaced SSH keys are removed..."
+  "$SCRIPT_DIR/check-ssh-key-migration.sh" \
+    "$INVENTORY" \
+    "$PLAYBOOK" \
+    "${INVENTORY_ARGS[@]:2}" \
+    --private-key "$SSH_KEY" \
+    "${EXTRA_VARS[@]}"
+fi
 
 # Step 7b: A second consecutive run of the deployment must change nothing.
 echo "==> Step 7b: Checking a second deployment run changes nothing..."
@@ -333,7 +358,7 @@ echo "==> Step 7b: Checking a second deployment run changes nothing..."
   "$INVENTORY" \
   "$PLAYBOOK" \
   "${INVENTORY_ARGS[@]:2}" \
-  --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+  --private-key "$SSH_KEY" \
   "${EXTRA_VARS[@]}"
 
 # Step 7b2: Nor must one after a switchover, which leaves each zone's leader
@@ -345,7 +370,7 @@ if [ "$SCENARIO" = "ultra-ha" ]; then
     ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
       "$SCRIPT_DIR/playbooks/move-leaders.yml" \
       "${INVENTORY_ARGS[@]}" \
-      --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+      --private-key "$SSH_KEY" \
       "${EXTRA_VARS[@]}" \
       -e leaders_to="$1"
   }
@@ -354,7 +379,7 @@ if [ "$SCENARIO" = "ultra-ha" ]; then
     "$INVENTORY" \
     "$PLAYBOOK" \
     "${INVENTORY_ARGS[@]:2}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}"
   move_leaders first
 fi
@@ -365,7 +390,7 @@ if [ -n "$REPO_LAYOUT" ]; then
   echo "==> Step 7c: Checking the ${REPO_LAYOUT}-layout repository was used..."
   "$SCRIPT_DIR/check-repo.sh" "$PROJECT_NAME" "${COMPOSE_ARGS[@]}" -- \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}"
 fi
 
@@ -375,7 +400,7 @@ if [ -f "$VERIFY_PLAYBOOK" ]; then
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$VERIFY_PLAYBOOK" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
 else
@@ -388,7 +413,7 @@ echo "==> Step 8m: Running the monitoring verification playbook..."
 ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
   "$SCRIPT_DIR/verify/verify-monitoring.yml" \
   "${INVENTORY_ARGS[@]}" \
-  --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+  --private-key "$SSH_KEY" \
   "${EXTRA_VARS[@]}" \
   -e "monitoring_targets_file=$(dirname "$PLAYBOOK")/prometheus-targets.json" \
   -v
@@ -399,7 +424,7 @@ if [ "$COLDFRONT" = true ]; then
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/verify/verify-${SCENARIO}-coldfront.yml" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
 fi
@@ -415,14 +440,14 @@ if [ "$SCENARIO" = "simple-cluster" ] || [ "$SCENARIO" = "ultra-ha" ]; then
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/playbooks/update-software.yml" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
   "$SCRIPT_DIR/check-idempotence.sh" \
     "$INVENTORY" \
     "$PLAYBOOK" \
     "${INVENTORY_ARGS[@]:2}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -e permit_software_updates=true
 fi
@@ -455,7 +480,7 @@ PY
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/playbooks/pg-reconfigure.yml" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     "${RECONFIGURE_VARS[@]}" \
     -v
@@ -468,7 +493,7 @@ if [ "$COLDFRONT" = true ] && [ "$SCENARIO" = "simple-cluster" ]; then
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/playbooks/coldfront-reconfigure.yml" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
 fi
@@ -480,7 +505,7 @@ if [ "$SCENARIO" = "ultra-ha" ] && [ "$DCS" = "etcd3" ]; then
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/playbooks/etcd-reconfigure.yml" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
 fi
@@ -496,7 +521,7 @@ if [ "$COLDFRONT" = false ]; then
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/playbooks/db-add.yml" \
     "${INVENTORY_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     "${RECONFIGURE_VARS[@]}" \
     -v
@@ -517,7 +542,7 @@ if [ "$SCENARIO" = "ultra-ha" ] && [ "$COLDFRONT" = false ]; then
       "$SCRIPT_DIR/playbooks/interrupt-node-add.yml" \
       "${INVENTORY_ARGS[@]}" \
       "${NODE_ADD_ARGS[@]}" \
-      --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+      --private-key "$SSH_KEY" \
       "${EXTRA_VARS[@]}" \
       -v
   fi
@@ -525,14 +550,14 @@ if [ "$SCENARIO" = "ultra-ha" ] && [ "$COLDFRONT" = false ]; then
     "$PLAYBOOK" \
     "${INVENTORY_ARGS[@]}" \
     "${NODE_ADD_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
   ANSIBLE_CONFIG="$SCRIPT_DIR/ansible.cfg" ansible-playbook \
     "$SCRIPT_DIR/verify/verify-node-add.yml" \
     "${INVENTORY_ARGS[@]}" \
     "${NODE_ADD_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}" \
     -v
   echo "==> Step 11b: Checking a deployment run after adding the nodes changes nothing..."
@@ -541,7 +566,7 @@ if [ "$SCENARIO" = "ultra-ha" ] && [ "$COLDFRONT" = false ]; then
     "$PLAYBOOK" \
     "${INVENTORY_ARGS[@]:2}" \
     "${NODE_ADD_ARGS[@]}" \
-    --private-key "$SCRIPT_DIR/.ssh/id_ed25519" \
+    --private-key "$SSH_KEY" \
     "${EXTRA_VARS[@]}"
 fi
 

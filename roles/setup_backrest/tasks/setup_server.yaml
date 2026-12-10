@@ -13,38 +13,17 @@
 # It's also good to set up a reciprocal relationship since the server may
 # reach into Postgres hosts as well.
 
-- name: Allow SSH access from all hosts in this zone
-  authorized_key:
-    user: "{{ backup_repo_user }}"
-    key: "{{ lookup('file', 'host-keys/' + item) }}"
-    state: present
-  loop: "{{ nodes_in_zone }}"
-  become: true
-
-# known_hosts compares one key per call, so each host is given exactly one:
-# its ed25519 key. A host in the inventory has its keys among the facts the
-# deployment gathered, which every run reads alike. Only a host outside the
-# inventory is scanned for it. Handing known_hosts every key ssh-keyscan
-# returned made the result depend on the order the keys arrived in, which
-# changes from one scan to the next, and a scan run by every fork at once can
-# be refused and return nothing.
-
-- name: Make sure backup targets are known SSH hosts
-  known_hosts:
-    name: "{{ item }}"
-    state: present
-    key: >-
-      {{ item ~ ' ssh-ed25519 ' ~ host_key if host_key
-         else lookup('pipe', 'ssh-keyscan -t ed25519 ' ~ (item | quote)
-                             ~ " | grep -v '^#'") }}
-    hash_host: false
+- include_tasks: authorize_keys.yaml
   vars:
-    host_key: >-
-      {{ (hostvars[item] | default({})).ansible_ssh_host_key_ed25519_public
-         | default('') }}
-  become: true
-  become_user: "{{ backup_repo_user }}"
-  loop: "{{ nodes_in_zone }}"
+    authorize_user: "{{ backup_repo_user }}"
+    authorize_hosts: "{{ nodes_in_zone }}"
+    authorize_label: the nodes in this zone
+
+- include_tasks: known_hosts.yaml
+  vars:
+    known_hosts_user: "{{ backup_repo_user }}"
+    known_hosts_targets: "{{ nodes_in_zone }}"
+    known_hosts_label: the nodes in this zone
 
 # Make sure that the backup user has an appropriate .pgpass entry. This is
 # likely only used to put the server in backup mode and invoke checkpoints,

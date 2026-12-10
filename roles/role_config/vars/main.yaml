@@ -118,6 +118,28 @@ backup_stanza: "pgedge-{{ cluster_name }}-{{ zone }}"
 
 backup_repo_encrypted: "{{ backup_repo_cipher_type != 'none' }}"
 
+# The SSH key init_server creates for the users an SSH-mode repository connects
+# as, and how its size follows its type when ssh_key_bits is left empty. The
+# file is named as ssh-keygen names it, so ssh offers it without being told to.
+#
+# ssh_key_marker_prefix begins the comment every authorized_keys entry the
+# collection adds carries, followed by the inventory name of the host whose key
+# it is. It is how strict_ssh_keys tells the collection's entries from a site's
+# own, and finds the ones a host's new key has replaced.
+
+ssh_key_size: >-
+  {{ (ssh_key_bits | string | length > 0)
+     | ternary(ssh_key_bits, {'ecdsa': 384, 'rsa': 4096}.get(ssh_key_type, '')) }}
+ssh_key_file: "id_{{ ssh_key_type }}"
+ssh_key_marker_prefix: "pgedge-ansible:"
+
+# Key files the collection created before its entries carried a marker. Only
+# Ed25519 keys were ever created then, so a leftover id_ed25519 beside a key of
+# another type is the collection's old key, and identifiable by nothing but its
+# contents.
+
+ssh_legacy_key_files: [id_ed25519]
+
 # Whether this cluster has a backup repository to speak of, which decides
 # whether Postgres archives WAL to pgBackRest and whether a recovery is possible
 # at all. An S3 repository needs nothing but the setting, since the repository is

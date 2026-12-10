@@ -4,35 +4,18 @@
 # list. It also only applies to SSH mode backups, so has been moved to an
 # optional include.
 
-- name: Make sure backup hosts are authorized to connect via SSH
-  authorized_key:
-    user: postgres
-    key: "{{ lookup('file', 'host-keys/' + item) }}"
-    state: present
-  loop: "{{ backups_in_zone }}"
-  become: true
+# backup_host may name a repository host outside the inventory. Its key was
+# never fetched, so only the backup servers in the zone are authorized, but its
+# host keys are still pinned, by scanning for them.
 
-# known_hosts compares one key per call, so each host is given exactly one:
-# its ed25519 key. A host in the inventory has its keys among the facts the
-# deployment gathered, which every run reads alike. Only a host outside the
-# inventory is scanned for it. Handing known_hosts every key ssh-keyscan
-# returned made the result depend on the order the keys arrived in, which
-# changes from one scan to the next, and a scan run by every fork at once can
-# be refused and return nothing.
-
-- name: Make sure backup hosts are allowed SSH targets
-  known_hosts:
-    name: "{{ item }}"
-    state: present
-    key: >-
-      {{ item ~ ' ssh-ed25519 ' ~ host_key if host_key
-         else lookup('pipe', 'ssh-keyscan -t ed25519 ' ~ (item | quote)
-                             ~ " | grep -v '^#'") }}
-    hash_host: false
+- include_tasks: authorize_keys.yaml
   vars:
-    host_key: >-
-      {{ (hostvars[item] | default({})).ansible_ssh_host_key_ed25519_public
-         | default('') }}
-  loop: "{{ backups_in_zone + [backup_host] | select }}"
-  become: true
-  become_user: postgres
+    authorize_user: postgres
+    authorize_hosts: "{{ backups_in_zone }}"
+    authorize_label: the backup servers in this zone
+
+- include_tasks: known_hosts.yaml
+  vars:
+    known_hosts_user: postgres
+    known_hosts_targets: "{{ (backups_in_zone + [backup_host]) | select | unique | list }}"
+    known_hosts_label: the backup hosts in this zone

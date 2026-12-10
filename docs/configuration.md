@@ -177,6 +177,9 @@ behavior:
 | backup_repo_type | ssh | Backup repository type. Accepted values are ssh (dedicated backup server) and s3 (AWS S3 bucket). |
 | backup_repo_user | login user | OS user that owns the PgBackRest repository on the backup server in SSH mode. Defaults to ansible_user, or the ansible_user_id fact where ansible_user is not set. |
 | backup_repo_path | /home/LOGIN_USER | Path to the PgBackRest repository on the backup server. Defaults to the home directory of the login user that backup_repo_user defaults to. |
+| ssh_key_type | ecdsa | Type of SSH key created for the postgres user and backup_repo_user in SSH mode: ecdsa, rsa or ed25519. Set ed25519 to keep the keys of a cluster deployed before ECDSA became the default. |
+| ssh_key_bits | (by type) | Size of that SSH key in bits. Defaults to 384 for ECDSA and 4096 for RSA. ECDSA accepts 256, 384 or 521, and RSA at least 3072. |
+| strict_ssh_keys | true | Remove SSH keys the collection authorized and has since replaced from the authorized_keys files it manages, and replace an existing key of another type or size at ~/.ssh/id_<ssh_key_type>. With it off, init_server stops on such a key instead. |
 | backup_repo_cipher_type | aes-256-cbc | Encryption algorithm PgBackRest applies to the repository. Accepts aes-256-cbc, or none where the storage layer encrypts instead. |
 | backup_repo_cipher | (none - required) | Password PgBackRest encrypts the repository with. Required unless backup_repo_cipher_type is none. It has no default: a generated password would have to be identical on every run and also unguessable, and nothing can be both. |
 | full_backup_count | 1 | Number of full backups to retain in the repository. |

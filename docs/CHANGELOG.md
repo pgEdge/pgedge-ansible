@@ -21,7 +21,20 @@ in full.
 
 ### Changed
 
+- In SSH mode, `init_server` creates ECDSA P-384 keys by default, in place of
+  Ed25519. The new `ssh_key_type` and `ssh_key_bits` parameters choose the
+  type and size, and the new `strict_ssh_keys` parameter removes keys the
+  collection has replaced from `authorized_keys` and lets `init_server`
+  replace an existing key of another type or size; with it off,
+  `init_server` stops on such a key instead. Set `ssh_key_type: ed25519` to
+  keep the keys of an existing cluster. The collection now requires
+  `community.crypto` 2.13.0 or later. (#89)
+
 ### Fixed
+
+- In SSH mode, `known_hosts` records the SSH host keys the backup server and
+  the nodes present, of any type the connecting `ssh` accepts, not only the
+  Ed25519 key, so a site that disables Ed25519 host keys can connect. (#89)
 
 ## v2.3.0
 
