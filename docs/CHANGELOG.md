@@ -55,6 +55,8 @@ in full.
 - The ColdFront roles work with ColdFront 1.0.0, whose packages create
   neither `/etc/pgedge/coldfront` nor the `coldfront` user, and whose mesh
   mode no longer has the function and the setting the roles used. (#86)
+- Running a playbook with `-vvv` no longer prints the passwords the collection
+  writes to password files. (#86)
 
 ## v2.3.0
 

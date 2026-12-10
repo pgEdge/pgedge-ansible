@@ -200,3 +200,9 @@ but creates and removes no keys.
   mode the roles also called `coldfront._ensure_claims_replicated()` and
   set `coldfront.dblink_self`, which 1.0.0-beta3 removed. See
   [Changed](#changed) for what the roles do instead. (#86)
+- Running a playbook with `-vvv` no longer prints passwords. The tasks that
+  write the `.pgpass` entries for `pgedge_user`, `replication_user` and
+  `backup_user` kept the password out of `--diff` output, but a verbose run
+  prints each task's arguments, and theirs carry the password. They now set
+  `no_log`, which covers ColdFront's password file too, since the same tasks
+  write it. (#86)

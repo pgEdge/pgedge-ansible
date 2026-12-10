@@ -21,7 +21,9 @@
 # root writes a file pgpass_path names and gives it to pgpass_os_user, since
 # that user need not be able to write the directory the file is in.
 #
-# Both tasks name the password, and --diff would print it.
+# Both tasks name the password. no_log keeps it out of everything Ansible
+# prints for them, including the arguments a verbose run shows and the --diff
+# output, which diff: false also suppresses.
 
 - name: Remove outdated .pgpass entries for {{ pgpass_role }}
   lineinfile:
@@ -39,6 +41,7 @@
   become: true
   become_user: "{{ 'root' if pgpass_path is defined else pgpass_os_user }}"
   diff: false
+  no_log: true
 
 - name: Ensure {{ pgpass_os_user }} can connect to Postgres as {{ pgpass_role }}
   lineinfile:
@@ -56,3 +59,4 @@
   become: true
   become_user: "{{ 'root' if pgpass_path is defined else pgpass_os_user }}"
   diff: false
+  no_log: true
