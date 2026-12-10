@@ -27,3 +27,23 @@
   register: result
   until: result is success
   become: true
+
+# The archiver, partitioner and compactor run as an account of their own,
+# which owns the connection files setup_coldfront writes and cannot log in.
+# ColdFront's packages created it before release 1.0.0, and a host they
+# created it on keeps it.
+
+- name: Add the group the ColdFront tools run as
+  group:
+    name: coldfront
+    system: true
+  become: true
+
+- name: Add the account the ColdFront tools run as
+  user:
+    name: coldfront
+    group: coldfront
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+  become: true

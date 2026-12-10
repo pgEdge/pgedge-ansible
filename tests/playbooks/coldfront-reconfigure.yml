@@ -120,10 +120,10 @@
       that:
       - lifecycle_after.stdout == lifecycle_before.stdout
       - pg_conf_block is not changed
-      - coldfront_config_file is not changed
+      - coldfront_service_file is not changed
       fail_msg: >
         Applying the unchanged ColdFront roles to {{ inventory_hostname }}
-        rewrote postgresql.conf or ColdFront's config.yaml, or reloaded or
+        rewrote postgresql.conf or ColdFront's pg_service.conf, or reloaded or
         restarted Postgres: start and load time went from
         {{ lifecycle_before.stdout }} to {{ lifecycle_after.stdout }}.
 
@@ -227,9 +227,9 @@
       that:
       - lifecycle_after.stdout == lifecycle_before.stdout
       - pg_conf_block is not changed
-      - coldfront_config_file is not changed
+      - coldfront_service_file is not changed
       fail_msg: >
         Applying the ColdFront roles a second time to {{ inventory_hostname }}
-        rewrote postgresql.conf or ColdFront's config.yaml, or reloaded or
+        rewrote postgresql.conf or ColdFront's pg_service.conf, or reloaded or
         restarted Postgres: start and load time went from
         {{ lifecycle_before.stdout }} to {{ lifecycle_after.stdout }}.

@@ -29,12 +29,35 @@ in full.
   `init_server` stops on such a key instead. Set `ssh_key_type: ed25519` to
   keep the keys of an existing cluster. The collection now requires
   `community.crypto` 2.13.0 or later. (#89)
+- `setup_coldfront` writes the connection ColdFront's archiver, partitioner
+  and compactor make to the libpq service file
+  `/etc/pgedge/coldfront/pg_service.conf`, as the service `coldfront`, and
+  their passwords to the password file it names,
+  `/etc/pgedge/coldfront/pgpass`. `install_coldfront` adds the `coldfront`
+  OS user the files belong to. (#86)
+- ColdFront's mesh mode follows ColdFront 1.0.0, so `coldfront.loopback_dsn`
+  replaces `coldfront.dblink_self`, `setup_coldfront_db` no longer creates
+  `dblink`, and `setup_coldfront` calls `coldfront.ensure_replicated()` on
+  every run. Among the tuning defaults, `wal_sender_timeout` (`15s`) replaces
+  `wal_receiver_status_interval`, and `coldfront.peer_alive_window_ms`
+  defaults to `10000`. `setup_coldfront_db` stops a run where half the
+  timeout is not below the window. (#86)
+- `init_server` refuses `coldfront_db` in `db_names` outside mesh mode, a
+  `coldfront_db` or `db_user` with a line break or with white space at
+  either end, a password ColdFront's tools connect with that has a line
+  break or white space at its end, and in mesh mode a `db_user` or
+  `pgedge_user` of `*`. (#86)
 
 ### Fixed
 
 - In SSH mode, `known_hosts` records the SSH host keys the backup server and
   the nodes present, of any type the connecting `ssh` accepts, not only the
   Ed25519 key, so a site that disables Ed25519 host keys can connect. (#89)
+- The ColdFront roles work with ColdFront 1.0.0, whose packages create
+  neither `/etc/pgedge/coldfront` nor the `coldfront` user, and whose mesh
+  mode no longer has the function and the setting the roles used. (#86)
+- Running a playbook with `-vvv` no longer prints the passwords the collection
+  writes to password files. (#86)
 
 ## v2.3.0
 

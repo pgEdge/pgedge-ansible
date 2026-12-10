@@ -229,11 +229,16 @@ zone's store.
 ### Password File Entries
 
 The role provides a `pgpass_entry` task file that gives an OS user's
-`~/.pgpass` one entry for a Postgres role. It takes three variables:
+`~/.pgpass` one entry for a Postgres role. It takes three variables, and an
+optional fourth:
 
 - `pgpass_os_user` is the OS user whose `~/.pgpass` the entry belongs to.
 - `pgpass_role` is the Postgres role the entry is for.
 - `pgpass_password` is that role's password.
+- `pgpass_path` names a password file to use in place of `~/.pgpass`, for
+  an OS user without a home directory. `root` writes that file and gives it
+  to `pgpass_os_user`, since the user need not be able to write the
+  directory it is in.
 
 libpq uses the first entry that matches a connection, so a changed password
 has to replace the old entry rather than follow it. The task file first
@@ -242,8 +247,9 @@ current one, escaping colons and backslashes as `.pgpass` requires. A run
 whose password has not changed changes nothing.
 
 `setup_postgres` uses it for `replication_user` on every HA node,
-`setup_pgedge` for `pgedge_user`, and `setup_backrest` for `backup_user` on a
-backup server.
+`setup_pgedge` for `pgedge_user`, `setup_backrest` for `backup_user` on a
+backup server, and `setup_coldfront` for the password file of ColdFront's
+archiver, partitioner and compactor.
 
 ### ColdFront and Lakekeeper Settings
 

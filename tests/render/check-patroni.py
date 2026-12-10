@@ -472,7 +472,7 @@ def check_parameters(e, template):
             name in layers["pg_required_parameters"]
             for name in ("duckdb.postgres_role", "coldfront.local_pg_dsn",
                          "coldfront.lakekeeper_endpoint")),
-        "no mesh DSN": "coldfront.dblink_self" not in dcs,
+        "no mesh DSN": "coldfront.loopback_dsn" not in dcs,
     }
     bad = [name for name, ok in checks.items() if not ok]
     label = "ColdFront parameters"
@@ -482,24 +482,26 @@ def check_parameters(e, template):
     else:
         print(f"ok       {label}")
 
-    # coldfront_mesh adds the DSN that arms the bakery, and the settings that
-    # keep an idle peer from looking dead to it, which are defaults an
-    # inventory may tune. Its database is then one of db_names, so the sizing
-    # counts its subscriptions as well as the Spock manager it gets either
-    # way. Without ColdFront there is no such database to count.
+    # coldfront_mesh adds the DSN that arms the bakery, over the Unix socket
+    # ColdFront requires, and the settings that keep an idle peer from looking
+    # dead to it, which are defaults an inventory may tune. Its database is
+    # then one of db_names, so the sizing counts its subscriptions as well as
+    # the Spock manager it gets either way. Without ColdFront there is no such
+    # database to count.
     meshed = dict(ULTRA_HA, db_names=["demo", "coldfront"])
     layers = parameters({}, True, shape=meshed, coldfront=True, mesh=True)
     dcs = layers["pg_effective_parameters"]
     plain = parameters({}, True, coldfront=True)
+    loopback = dcs.get("coldfront.loopback_dsn", "")
     checks = {
-        "mesh DSN": "application_name=coldfront_dblink"
-            in dcs.get("coldfront.dblink_self", ""),
-        "status interval": dcs.get("wal_receiver_status_interval") == "1s",
+        "mesh DSN": loopback.startswith("host=/var/run/postgresql ")
+            and "application_name=coldfront_loopback" in loopback,
+        "sender timeout": dcs.get("wal_sender_timeout") == "15s",
         "peer window": str(dcs.get("coldfront.peer_alive_window_ms"))
-            == "5000",
+            == "10000",
         "tunables not required": not any(
             name in layers["pg_required_parameters"]
-            for name in ("wal_receiver_status_interval",
+            for name in ("wal_sender_timeout",
                          "coldfront.peer_alive_window_ms",
                          "coldfront.iceberg_async_parquet")),
         "database counted once": int(layers["pg_connectable_dbs"])

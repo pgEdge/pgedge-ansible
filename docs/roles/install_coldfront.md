@@ -12,6 +12,8 @@ The role performs the following tasks on inventory hosts:
 - Install the ColdFront Postgres extension package, the `pgedge-coldfront`
   package holding the archiver, partitioner and compactor, and
   `pgedge-python3-psycopg2`.
+- Add the `coldfront` OS user and group, a system account that cannot log
+  in, which the archiver, partitioner and compactor run as.
 
 ## Role Dependencies
 
@@ -104,7 +106,15 @@ RHEL suffixes the version onto the extension name instead, and drops
 partitioner, and compactor) and `pgedge-coldfront-duckdb-extensions` (the
 patched DuckDB extensions) share the same name on both OS families.
 
+### The coldfront account
+
+The `pgedge-coldfront` package created the `coldfront` user and group
+before ColdFront 1.0.0, which dropped them, and installs nothing under
+`/etc`. The role adds the account itself, since `setup_coldfront` gives
+it the file that holds the tools' connection. On a host where an earlier
+package created the account, the role uses that account.
+
 ## Idempotency
 
 This role is idempotent and safe to re-run on inventory hosts. Package
-installation is a no-op once already done.
+installation and the account are no-ops once already done.
