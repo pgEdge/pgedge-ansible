@@ -851,9 +851,9 @@
       {{ 'has a value' if unfit | length == 1 else 'have values' }} the
       files ColdFront's tools connect with cannot hold. setup_coldfront
       writes coldfront_db and db_user to a libpq service file, which cannot
-      hold a line break or white space at either end of a value, and the
-      passwords to a password file, which cannot hold a line break or white
-      space at the end of a password.
+      hold a line break anywhere in a value or white space at either end of
+      one, and the passwords to a password file, which cannot hold a line
+      break anywhere in a password or white space at its end.
   vars:
     unfit: >-
       {{ (({'coldfront_db': coldfront_db, 'db_user': db_user}
