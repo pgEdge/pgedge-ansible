@@ -2,21 +2,6 @@
 
 lakekeeper_url: "http://{{ lakekeeper_host }}:{{ lakekeeper_port }}"
 
-# ColdFront's own tables Spock replicates in mesh mode. claims and
-# claim_acks carry the bakery's protocol between nodes; storage_secret
-# carries the object-store credential; partition_config, tiered_views
-# and archive_watermark let a table provisioned on one node be used on
-# the others. coldfront.deferred_acks stays local, as upstream intends.
-coldfront_bakery_tables:
-- coldfront.claims
-- coldfront.claim_acks
-
-coldfront_catalog_tables:
-- coldfront.storage_secret
-- coldfront.partition_config
-- coldfront.tiered_views
-- coldfront.archive_watermark
-
 # Whether this node calls coldfront.set_storage_secret(). Only a node
 # that runs ColdFront's SQL can, which under HA means a zone's leader.
 # In mesh mode one call serves the cluster, made in the zone of the
@@ -40,3 +25,6 @@ coldfront_tools_host: >-
      else proxies_in_zone | first if proxies_in_zone
      else first_node_in_zone }}
 coldfront_tools_port: "{{ proxy_port if is_ha_cluster | bool else pg_port }}"
+
+# The password file the tools' service file names, beside it.
+coldfront_tools_passfile: /etc/pgedge/coldfront/pgpass

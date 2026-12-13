@@ -347,8 +347,10 @@ pg_required_parameters: >-
 #
 # The two DSNs are the connections ColdFront's backend opens back into this
 # instance. It runs as the postgres OS user, so over the Unix socket only the
-# postgres role passes peer authentication. coldfront.dblink_self turns on
+# postgres role passes peer authentication. coldfront.loopback_dsn turns on
 # the commit coordination between nodes, so only coldfront_mesh sets it.
+# ColdFront requires it to name a Unix socket. Any role can read the setting,
+# so the connection must never need a password.
 
 pg_coldfront_parameters: >-
   {{ {} if not coldfront_enabled | bool else {
@@ -366,26 +368,28 @@ pg_coldfront_parameters: >-
          ~ ' user=postgres application_name=coldfront_pglocal',
        'coldfront.iceberg_bakery_patch': true,
      } | combine({
-       'coldfront.dblink_self':
+       'coldfront.loopback_dsn':
          'host=/var/run/postgresql port=' ~ pg_port ~ ' dbname=' ~ coldfront_db
-         ~ ' user=postgres application_name=coldfront_dblink',
+         ~ ' user=postgres application_name=coldfront_loopback',
      } if coldfront_mesh | bool else {}) }}
 
 # ColdFront's tuning defaults, part of pg_default_parameters.
 #
 # The bakery treats a peer whose pg_stat_replication.reply_time is older than
-# coldfront.peer_alive_window_ms as dead. With Postgres's default
-# wal_receiver_status_interval of 10 seconds every idle peer would look dead,
-# so in mesh mode each node reports replication progress every second, as
-# upstream sets it. An inventory that changes either must keep the interval
-# well inside the window.
+# coldfront.peer_alive_window_ms as dead. An idle peer replies only when its
+# walsender asks, every half of wal_sender_timeout, so a claim refuses to run
+# unless half the timeout is shorter than the window. Half of Postgres's
+# default timeout of 60 seconds is not, so in mesh mode the two are set
+# together, to 15 seconds and to ColdFront's default of 10 seconds, as
+# upstream sets them. An inventory that changes either must keep half the
+# timeout below the window.
 
 pg_coldfront_default_parameters: >-
   {{ {} if not coldfront_enabled | bool else {
        'coldfront.iceberg_async_parquet': true,
      } | combine({
-       'coldfront.peer_alive_window_ms': 5000,
-       'wal_receiver_status_interval': '1s',
+       'coldfront.peer_alive_window_ms': 10000,
+       'wal_sender_timeout': '15s',
      } if coldfront_mesh | bool else {}) }}
 
 # Parameters an inventory may not set, each with the reason or what to set
@@ -601,15 +605,14 @@ coldfront_s3_reachable_port: >-
        443 if coldfront_s3_endpoint.startswith('https') else 80, true
      ) }}
 
-# coldfront.set_storage_secret() and the archiver's config.yaml take the
-# endpoint as host[:port] and get the scheme from use_ssl instead, so
-# this keeps only the URL's network location, without any path or
-# trailing slash. Lakekeeper's storage profile takes the full URL.
+# coldfront.set_storage_secret() takes the endpoint as host[:port] and
+# gets the scheme from use_ssl instead, so this keeps only the URL's
+# network location, without any path or trailing slash. Lakekeeper's
+# storage profile takes the full URL.
 coldfront_s3_hostport: "{{ coldfront_s3_endpoint | urlsplit('netloc') }}"
 
 # ColdFront's own names for the two S3 addressing styles, which
-# coldfront.set_storage_secret() and the archiver's config.yaml both
-# take. The archiver refuses any other value.
+# coldfront.set_storage_secret() takes.
 coldfront_s3_url_style: "{{ 'path' if coldfront_s3_path_style else 'vhost' }}"
 
 # The exporters this host runs when monitoring_enabled is set. Every host runs

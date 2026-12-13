@@ -2,13 +2,12 @@
 
 The `setup_coldfront` role points the ColdFront extensions at the
 Lakekeeper catalog and the S3-compatible object store behind it, and
-configures the archiver, partitioner and compactor. Postgres itself is
-configured for ColdFront by `setup_postgres`, and ColdFront's role, database
-and extensions are created by
+writes the connection the archiver, partitioner and compactor make. Postgres
+itself is configured for ColdFront by `setup_postgres`, and ColdFront's role,
+database and extensions are created by
 [`setup_coldfront_db`](setup_coldfront_db.md), where `coldfront_enabled` is
-set. In mesh
-mode the role also has ColdFront order cold-tier commits across the nodes of
-the Spock cluster. It works on HA clusters too, in mesh mode; see
+set. In mesh mode the role also has ColdFront order cold-tier commits across
+the nodes of the Spock cluster. It works on HA clusters too, in mesh mode; see
 [Under HA](#under-ha).
 
 The role performs the following tasks on inventory hosts:
@@ -16,24 +15,32 @@ The role performs the following tasks on inventory hosts:
 - Check that the object store and the Lakekeeper catalog are reachable
   from this host, since both are used at query time, not just at setup
   time.
-- In mesh mode, add ColdFront's bakery and catalog tables to Spock's
-  `default` replication set.
+- In mesh mode, call ColdFront's `coldfront.ensure_replicated()` on every
+  run, which puts ColdFront's tables in Spock's replication sets and
+  publishes the node's subscription slots.
 - Call `coldfront.set_storage_secret()` with the configured object-store
   credentials, region, URL style and SSL setting, an idempotent upsert
   run on every pass, on every node or, in mesh mode, on the first. With
   `coldfront_s3_endpoint` empty the endpoint is passed as `NULL`, which
   ColdFront documents as the setting for AWS S3. The task's output is
   hidden, since the query carries the secret.
-- Write the archiver, partitioner, and compactor configuration to
-  `/etc/pgedge/coldfront/config.yaml`, leaving it out of `--diff` output
-  since it holds credentials.
+- Write `db_password` and, in mesh mode, `pgedge_password` to
+  `/etc/pgedge/coldfront/pgpass`, the password file the archiver,
+  partitioner, and compactor connect with, which only the `coldfront` OS
+  user can read. The file is left out of `--diff` output, and no backup of
+  it is kept.
+- Write the connection the tools make to
+  `/etc/pgedge/coldfront/pg_service.conf`, as the libpq service
+  `coldfront`, which names the password file and which only the
+  `coldfront` OS user can read.
 
 ## Role Dependencies
 
 This role requires the following roles for normal operation:
 
 - `role_config` provides shared configuration variables to the role.
-- `install_coldfront` installs the ColdFront packages.
+- `install_coldfront` installs the ColdFront packages and adds the
+  `coldfront` OS user.
 - `setup_postgres` and `setup_pgedge` bring up the pgEdge Distributed
   Postgres node this role configures. `setup_postgres` also writes
   ColdFront's libraries and settings into its configuration wherever
@@ -80,12 +87,13 @@ This role uses the following parameters from the inventory file:
 |-----------|----------|
 | `coldfront_enabled` | Gates the role. Where it is set, `setup_postgres` has loaded ColdFront's libraries and `setup_coldfront_db` has created its extensions. |
 | `coldfront_db` | Name of the additional database ColdFront's tiered storage lives in. |
-| `lakekeeper_host` / `lakekeeper_port` / `lakekeeper_warehouse` | Locates the Iceberg catalog this node writes through. |
+| `lakekeeper_host` / `lakekeeper_port` | Locates the Iceberg catalog this node writes through. |
 | `coldfront_s3_*` | Locates and authenticates to the S3-compatible object store. |
 | `coldfront_mesh` | Whether cold-tier commits are ordered across nodes (see below). Defaults to `false`. |
 | `db_names` | In mesh mode, must list `coldfront_db`, which puts it into Spock. |
 | `pg_parameters` | Any `shared_preload_libraries` it names stay loaded beside ColdFront's. |
 | `db_user` / `db_password` | The cluster's existing admin user, reused as the archiver's, partitioner's and compactor's database identity rather than a bespoke role. |
+| `pgedge_user` / `pgedge_password` | In mesh mode, the role the partitioner connects to each peer as, with the DSN Spock keeps for the peer. |
 | `is_ha_cluster` | Whether the role's SQL runs on each zone's leader only (see [Under HA](#under-ha)). |
 | `proxy_node` / `proxy_port` | Under HA, the endpoint the archiver, partitioner and compactor connect through. |
 
@@ -118,22 +126,67 @@ extensions, since the extensions cannot be created until they have.
 
 ColdFront's backend opens two connections back into Postgres itself:
 `coldfront.local_pg_dsn`, the `pglocal` attachment that streams Postgres
-rows into Iceberg, and, in mesh mode, `coldfront.dblink_self`. Both run
-as the `postgres` OS user over the Unix socket on `pg_port`, so both
-connect as the `postgres` role, the only one peer authentication admits
-there. Both name `coldfront_db`, because `postgresql.conf` applies them
-to every database; another database that uses ColdFront needs its own
-`local_pg_dsn`, for example, with the default `pg_port`:
+rows into Iceberg, and, in mesh mode, `coldfront.loopback_dsn`, which
+runs the bakery's claims. Both run as the `postgres` OS user over the
+Unix socket on `pg_port`, so both connect as the `postgres` role, the
+only one peer authentication admits there. ColdFront requires
+`coldfront.loopback_dsn` to name a Unix socket, because any role can read
+the setting, so the connection must never need a password. Both name
+`coldfront_db`, because `postgresql.conf` applies them to every database.
+
+Outside mesh mode, another database that uses ColdFront needs its own
+`local_pg_dsn`, and stays out of `db_names` as `coldfront_db` does, since
+ColdFront refuses cold-tier writes in a database that has Spock; see
+[Vanilla and mesh modes](#vanilla-and-mesh-modes). The following example
+gives the database `dbt7` its own `local_pg_dsn`, with the default `pg_port`.
 
 ```sql
 ALTER DATABASE dbt7 SET coldfront.local_pg_dsn =
     'host=/var/run/postgresql port=5432 dbname=dbt7 user=postgres';
 ```
 
-The archiver, partitioner and compactor run as the `coldfront` OS user,
-which the ColdFront package creates, and connect as `db_user` over TCP
-to `127.0.0.1`, where `pg_hba.conf` checks `db_password`. Under HA they
-connect to the zone's endpoint instead, as [Under HA](#under-ha) explains.
+In mesh mode the collection sets ColdFront up in `coldfront_db` alone,
+so keep ColdFront's tables there. `snowflake.node` and
+`coldfront.loopback_dsn` apply to every database, so the bakery is armed
+wherever ColdFront's extension is, and it takes each claim over the
+loopback connection into `coldfront_db`. A cold write in another
+database fails, or claims its table there and then waits, with no
+timeout, for acknowledgements that the peers send to `coldfront_db`
+rather than to it.
+
+The archiver, partitioner and compactor read the tables they manage, the
+catalog and the object-store credential from the server, and take only
+their connection from the command line or the environment. The role
+writes that connection to `/etc/pgedge/coldfront/pg_service.conf`, as the
+libpq service `coldfront`. The tools connect as `db_user` over TCP to
+`127.0.0.1` on `pg_port`, where `pg_hba.conf` checks the password. Under HA
+the file names the zone's endpoint instead, as [Under HA](#under-ha)
+explains.
+
+The service file's settings apply to every connection the tools open. In
+mesh mode that includes the partitioner's connection to each peer, which it
+makes as `pgedge_user`, with the DSN Spock keeps for the peer, to detach a
+partition there. So the service file holds no password. It names the
+password file `/etc/pgedge/coldfront/pgpass`, which holds `db_password` and,
+in mesh mode, `pgedge_password`, and which the tools and `psql` read for a
+connection without a password of its own. Both files belong to the
+`coldfront` OS user, which `install_coldfront` adds, and only that user can
+read them. `init_server` refuses a `coldfront_db` or `db_user` that has a
+line break anywhere in it or white space at either end, which a service file
+cannot hold, and a password the tools connect with that has a line break
+anywhere in it or white space at its end, which the password file cannot
+hold. In mesh mode it also refuses a `db_user` or `pgedge_user` of `*`, which
+the password file would treat as any user, so that role's password would be
+sent for the other role's connections.
+
+Run the tools as the `coldfront` OS user, with `PGSERVICEFILE` naming the
+file and `PGSERVICE` the service. `psql` reads the same two variables. In
+the following example, the archiver runs one archive cycle.
+
+```sh
+sudo -u coldfront env PGSERVICEFILE=/etc/pgedge/coldfront/pg_service.conf \
+    PGSERVICE=coldfront archiver
+```
 
 ### Vanilla and mesh modes
 
@@ -141,16 +194,18 @@ ColdFront upstream distinguishes a single-node "vanilla" mode, without
 Spock or Snowflake, from an N-node Spock "mesh" mode that orders cold-tier
 commits with the Ricart-Agrawala protocol, which ColdFront calls its
 bakery. The extension uses the bakery only when both `snowflake.node` and
-`coldfront.dblink_self` are set. Otherwise it serializes cold-tier commits
-with an advisory lock local to the node, as in vanilla mode.
+`coldfront.loopback_dsn` are set. Otherwise it serializes cold-tier
+commits with an advisory lock local to the node, as in vanilla mode, and
+refuses them in a database that has the `spock` extension.
 
-`coldfront_mesh: false`, the default, leaves `coldfront.dblink_self`
+`coldfront_mesh: false`, the default, leaves `coldfront.loopback_dsn`
 unset, so each node serializes only its own cold-tier commits, and nothing
-orders commits between nodes. On a cluster of more than one node, write
-each Iceberg table from one node only. ColdFront's
+orders commits between nodes. `coldfront_db` stays out of Spock, and
+`init_server` refuses it in `db_names`. On a cluster of more than one
+node, write each Iceberg table from one node only. ColdFront's
 `_exec_iceberg_with_claim()` notes that when two commits to one table
-race, duckdb-iceberg does not rebase the losing commit, and its data is
-silently dropped.
+race, duckdb-iceberg does not rebase the losing commit, and its
+transaction aborts.
 
 `coldfront_mesh: true` arms the bakery, following upstream's mesh setup:
 
@@ -159,28 +214,35 @@ silently dropped.
   the `spock` and `snowflake` extensions, and `setup_pgedge` gives it the
   same Spock nodes and subscriptions as the cluster's other databases.
   `snowflake.node` is already set to each node's `zone`.
-- `setup_postgres` writes `coldfront.dblink_self`,
-  `coldfront.peer_alive_window_ms` and `wal_receiver_status_interval` with
-  ColdFront's other settings. `setup_coldfront_db` creates the `dblink`
-  extension, which the bakery's claim and release go through, with
-  ColdFront's other extensions. It creates them before `setup_pgedge` puts
-  the database into Spock, as
+- `setup_postgres` writes `coldfront.loopback_dsn`,
+  `coldfront.peer_alive_window_ms` and `wal_sender_timeout` with
+  ColdFront's other settings. `setup_coldfront_db` creates ColdFront's
+  extensions before `setup_pgedge` puts the database into Spock, as
   upstream's mesh setup does, because Spock replicates a `CREATE EXTENSION`
   issued once a database has a Spock node to the other nodes, which create
   the extension themselves.
-- After `setup_pgedge`, it adds `coldfront.claims` and
-  `coldfront.claim_acks`, through ColdFront's own
-  `_ensure_claims_replicated()`, and `coldfront.storage_secret`,
+- After `setup_pgedge`, it calls `coldfront.ensure_replicated()`,
+  upstream's last mesh setup step. The call puts `coldfront.claim_acks` in
+  Spock's `default_insert_only` replication set and ColdFront's other
+  replicated tables, among them `coldfront.claims`,
+  `coldfront.peer_slots`, `coldfront.storage_secret`,
   `coldfront.partition_config`, `coldfront.tiered_views` and
-  `coldfront.archive_watermark` to Spock's `default` replication set.
-  `coldfront.deferred_acks` stays local, as upstream intends.
+  `coldfront.archive_watermark`, in the `default` set.
+  `coldfront.deferred_acks` stays local, as upstream intends. The call
+  also publishes in `coldfront.peer_slots` the slot of each of the node's
+  subscriptions, and a peer's bakery takes no claim until every node has.
+  Upstream asks for the call again whenever a node's subscriptions change,
+  as they do when a zone joins, so the role makes it on every run and
+  reports a change only where the sets or this node's slots differ afterwards.
 
 The bakery treats a peer whose `pg_stat_replication.reply_time` is older
 than `coldfront.peer_alive_window_ms` as dead and stops waiting for its
-acknowledgement. `wal_receiver_status_interval` is set to one second so
-that an idle peer still reports progress well inside that window. The same
-rule means that during a network partition both sides can write the same
-table, and upstream's mitigation is to fence the losing side.
+acknowledgement. An idle peer replies only when its walsender asks, every
+half of `wal_sender_timeout`, so ColdFront refuses to take a claim unless
+half the timeout is shorter than the window. `wal_sender_timeout` is set
+to 15 seconds and the window to 10 seconds, as upstream sets them. The
+same rule means that during a network partition both sides can write the
+same table, and upstream's mitigation is to fence the losing side.
 
 In mesh mode only the first pgEdge host calls
 `coldfront.set_storage_secret()`. `coldfront.storage_secret` replicates,
@@ -189,8 +251,8 @@ well, materializes the DuckDB secret on each node the row reaches. A call
 on every node would have Spock record the identical updates as conflicts on
 every run.
 
-Upstream runs the archiver on one node only. This role writes
-`config.yaml` on every node and schedules none of the tools, so run the
+Upstream runs the archiver on one node only. This role writes the
+service file on every node and schedules none of the tools, so run the
 archiver on a single node.
 
 ### Under HA
@@ -224,8 +286,8 @@ Under HA the role:
   the row but not the secret, which DuckDB keeps in a file of its own and
   ColdFront's trigger writes only where the row is written, or applied
   by Spock.
-- Points the archiver, partitioner and compactor at the zone's endpoint,
-  the one `setup_pgedge` subscribes through: `proxy_node` if set,
+- Names the zone's endpoint in the tools' service file, the one
+  `setup_pgedge` subscribes through. The endpoint is `proxy_node` if set,
   otherwise the zone's first HAProxy host, on `proxy_port`, otherwise the
   zone's first node. A replica's own Postgres is a read-only standby.
 
@@ -249,14 +311,16 @@ reject.
 
 | File | New / Modified | Explanation |
 |------|----------------|-------------|
-| `/etc/pgedge/coldfront/config.yaml` | New | Archiver, partitioner, and compactor configuration: the Postgres DSN, the Iceberg catalog endpoint, and the S3 connection. |
+| `/etc/pgedge/coldfront/pg_service.conf` | New | The connection the archiver, partitioner, and compactor make, as the libpq service `coldfront`. It names the password file below. Only the `coldfront` OS user can read it. |
+| `/etc/pgedge/coldfront/pgpass` | New | The passwords the archiver, partitioner, and compactor connect with, `db_password` and, in mesh mode, `pgedge_password`. Only the `coldfront` OS user can read it. |
 
 ## Idempotency
 
 This role is idempotent and safe to re-run on inventory hosts. The
-object-store credential is an upsert, the configuration file is rewritten
-only when its content changes, and the mesh mode's replication-set
-additions check membership first. The role creates no roles, databases or
-extensions, writes no Postgres configuration and restarts nothing;
-`setup_coldfront_db` does the first, and `setup_postgres` or
-`setup_patroni` the other two.
+object-store credential is an upsert, the service file is rewritten only
+when its content changes, the password file only when a password does, and
+in mesh mode `coldfront.ensure_replicated()` reports a change only where
+the replication sets or this node's published slots differ after the call.
+The role creates no roles, databases or extensions, writes no Postgres
+configuration and restarts nothing; `setup_coldfront_db` does the first,
+and `setup_postgres` or `setup_patroni` the other two.

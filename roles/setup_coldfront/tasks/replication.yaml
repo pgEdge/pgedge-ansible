@@ -1,78 +1,51 @@
 ---
 
 # Mesh mode only, once setup_pgedge has made this node a Spock node in
-# coldfront_db: add ColdFront's tables to the node's default replication
-# set, as upstream's one-time mesh setup does. Without the bakery's
-# tables there, a peer's acknowledgements never reach the writer that
-# asked for them, and every claim waits forever. Under HA this runs on
-# the leader, and the replicas receive it through physical replication.
+# coldfront_db and created its subscriptions. coldfront.ensure_replicated(),
+# upstream's mesh setup step, puts ColdFront's tables in Spock's replication
+# sets, and publishes in coldfront.peer_slots the slot through which this node
+# receives each peer's claims. Without the tables there, a peer's
+# acknowledgements never reach the writer that asked for them, and without a
+# node's slots every peer's claim refuses to run. Under HA this runs on the
+# leader, and the replicas receive it through physical replication.
 #
-# Membership is read first and only the missing tables are added, so a
-# re-run reports no change.
-#
-# The table names go in as one comma-separated string, because
-# postgresql_query turns a list argument into an array literal built
-# from Python's own quoting, which PostgreSQL would read as part of
-# each name.
+# Upstream asks for the call again whenever a node's subscriptions change, as
+# they do when a zone joins or is removed, so it is made on every run. It adds
+# only the tables a set lacks, but replaces this node's rows of
+# coldfront.peer_slots each time. So the task reads the sets and this node's
+# slots before and after the call, in the same transaction, and reports a
+# change only where they differ. Spock can apply a peer's rows between the
+# reads, which is why they are left out.
 
-- name: Check which ColdFront tables Spock does not replicate yet
+- name: Replicate ColdFront's tables and publish this node's slots
   community.postgresql.postgresql_query:
     login_db: "{{ coldfront_db }}"
     login_port: "{{ pg_port }}"
     login_unix_socket: /var/run/postgresql
-    query: >-
-      SELECT t.name
-      FROM unnest(string_to_array(%(tables)s, ',')) AS t(name)
-      WHERE NOT EXISTS (
-        SELECT 1
-        FROM spock.replication_set rs
-        JOIN spock.replication_set_table rst ON rst.set_id = rs.set_id
-        WHERE rs.set_name = 'default'
-        AND rst.set_reloid = t.name::regclass)
-    named_args:
-      tables: >-
-        {{ (coldfront_bakery_tables + coldfront_catalog_tables) | join(',') }}
-  register: coldfront_unreplicated
-  changed_when: false
+    query:
+    - "{{ coldfront_replication_state }}"
+    - SELECT coldfront.ensure_replicated()
+    - "{{ coldfront_replication_state }}"
+  vars:
+    coldfront_replication_state: >-
+      SELECT ARRAY(SELECT rs.set_name || ' ' || rst.set_reloid::regclass::text
+                     FROM spock.replication_set rs
+                     JOIN spock.replication_set_table rst
+                       ON rst.set_id = rs.set_id
+                     JOIN pg_class c ON c.oid = rst.set_reloid
+                    WHERE c.relnamespace = 'coldfront'::regnamespace
+                    ORDER BY 1) AS sets,
+             ARRAY(SELECT subscriber || ' ' || provider || ' ' || slot_name
+                     FROM coldfront.peer_slots
+                    WHERE subscriber = (SELECT n.node_name
+                                          FROM spock.local_node ln
+                                          JOIN spock.node n
+                                            ON n.node_id = ln.node_id)
+                    ORDER BY 1) AS slots
+  register: coldfront_replication
+  changed_when: >-
+    coldfront_replication.query_all_results[0]
+    != coldfront_replication.query_all_results[2]
   become: true
   become_user: postgres
   when: coldfront_runs_sql | bool
-
-# Upstream's own function for the bakery's tables, which also checks
-# membership before adding each one.
-
-- name: Add the bakery's tables to Spock's default replication set
-  community.postgresql.postgresql_query:
-    login_db: "{{ coldfront_db }}"
-    login_port: "{{ pg_port }}"
-    login_unix_socket: /var/run/postgresql
-    query: SELECT coldfront._ensure_claims_replicated()
-  when:
-  - coldfront_runs_sql | bool
-  - >-
-    coldfront_unreplicated.query_result | map(attribute='name')
-    | select('in', coldfront_bakery_tables) | list | length > 0
-  changed_when: true
-  become: true
-  become_user: postgres
-
-# Ansible evaluates a loop before its condition, so the loop has to
-# tolerate the skipped check on a replica.
-
-- name: Add ColdFront's catalog tables to Spock's default replication set
-  community.postgresql.postgresql_query:
-    login_db: "{{ coldfront_db }}"
-    login_port: "{{ pg_port }}"
-    login_unix_socket: /var/run/postgresql
-    query: >-
-      SELECT spock.repset_add_table('default', %(table)s::regclass, false)
-    named_args:
-      table: "{{ item }}"
-  loop: >-
-    {{ coldfront_unreplicated.query_result | default([])
-       | map(attribute='name') | select('in', coldfront_catalog_tables)
-       | list }}
-  when: coldfront_runs_sql | bool
-  changed_when: true
-  become: true
-  become_user: postgres

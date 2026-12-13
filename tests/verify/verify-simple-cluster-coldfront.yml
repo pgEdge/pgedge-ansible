@@ -118,7 +118,7 @@
            or 'neither' }}.
 
   # The bakery is armed only when both snowflake.node and
-  # coldfront.dblink_self are set. Unarmed, each node orders only its
+  # coldfront.loopback_dsn are set. Unarmed, each node orders only its
   # own commits.
 
   - name: Ask ColdFront whether its bakery is armed
@@ -137,15 +137,17 @@
         node orders only its own cold-tier commits.
     when: mesh
 
+  # coldfront.ensure_replicated() puts claim_acks in Spock's insert-only
+  # set and the rest in the default set. Each line is a set and a table.
+
   - name: List the ColdFront tables Spock replicates
     become_user: postgres
     command: >
       psql -d {{ coldfront_db }} -t -A -c
-      "SELECT rst.set_reloid::regclass::text
+      "SELECT rs.set_name || ' ' || rst.set_reloid::regclass::text
        FROM spock.replication_set rs
        JOIN spock.replication_set_table rst ON rst.set_id = rs.set_id
-       WHERE rs.set_name = 'default'
-       AND rst.set_reloid::regclass::text LIKE 'coldfront.%'
+       WHERE rst.set_reloid::regclass::text LIKE 'coldfront.%'
        ORDER BY 1"
     register: replicated_tables
     changed_when: false
@@ -154,17 +156,51 @@
   - name: Assert the bakery and catalog tables replicate, and only those
     assert:
       that:
-      - "'coldfront.claims' in replicated_tables.stdout_lines"
-      - "'coldfront.claim_acks' in replicated_tables.stdout_lines"
-      - "'coldfront.storage_secret' in replicated_tables.stdout_lines"
-      - "'coldfront.partition_config' in replicated_tables.stdout_lines"
-      - "'coldfront.tiered_views' in replicated_tables.stdout_lines"
-      - "'coldfront.archive_watermark' in replicated_tables.stdout_lines"
-      - "'coldfront.deferred_acks' not in replicated_tables.stdout_lines"
+      - "'default coldfront.claims' in replicated_tables.stdout_lines"
+      - >-
+        'default_insert_only coldfront.claim_acks'
+        in replicated_tables.stdout_lines
+      - "'default coldfront.peer_slots' in replicated_tables.stdout_lines"
+      - "'default coldfront.storage_secret' in replicated_tables.stdout_lines"
+      - >-
+        'default coldfront.partition_config'
+        in replicated_tables.stdout_lines
+      - "'default coldfront.tiered_views' in replicated_tables.stdout_lines"
+      - >-
+        'default coldfront.archive_watermark'
+        in replicated_tables.stdout_lines
+      - >-
+        replicated_tables.stdout_lines | select('search', 'deferred_acks')
+        | list | length == 0
       fail_msg: >
-        Spock's default replication set holds
+        Spock's replication sets hold
         {{ replicated_tables.stdout_lines | join(', ') or 'no ColdFront
         table' }}.
+    when: mesh
+
+  # Each node publishes the slot of its subscription from every other
+  # node, which a writer needs from every peer before it can claim.
+
+  - name: Count the subscription slots this node has published
+    become_user: postgres
+    command: >
+      psql -d {{ coldfront_db }} -t -A -c
+      "SELECT count(*) FROM coldfront.peer_slots ps
+       JOIN spock.subscription s ON s.sub_slot_name = ps.slot_name
+       WHERE ps.subscriber = (SELECT n.node_name FROM spock.local_node l
+                              JOIN spock.node n ON n.node_id = l.node_id)"
+    register: published_slots
+    changed_when: false
+    when: mesh
+
+  - name: Assert this node published a slot for every peer
+    assert:
+      that: published_slots.stdout | int == peers | int
+      fail_msg: >
+        coldfront.peer_slots holds {{ published_slots.stdout }} of this
+        node's subscription slots, where it has {{ peers }} peers.
+    vars:
+      peers: "{{ ansible_play_hosts_all | length - 1 }}"
     when: mesh
 
   - name: Read the catalog settings ColdFront commits through
@@ -184,15 +220,65 @@
         "{{ coldfront_gucs.stdout }}", which does not name
         {{ lakekeeper_host }}.
 
-  - name: Check the archiver configuration was written
-    stat:
-      path: /etc/pgedge/coldfront/config.yaml
-    register: coldfront_config
+  # The archiver, partitioner and compactor connect as the coldfront OS
+  # user, through the libpq service setup_coldfront writes. psql reads
+  # the same file, so a query through it shows they can reach
+  # ColdFront's database.
 
-  - name: Assert the archiver configuration exists
+  - name: Connect through the ColdFront tools' service file
+    become_user: coldfront
+    command: psql -t -A -c "SELECT current_database()"
+    environment:
+      PGSERVICEFILE: /etc/pgedge/coldfront/pg_service.conf
+      PGSERVICE: coldfront
+    register: coldfront_service
+    changed_when: false
+
+  - name: Assert the service file reaches ColdFront's database
     assert:
-      that: coldfront_config.stat.exists
-      fail_msg: "/etc/pgedge/coldfront/config.yaml is missing"
+      that: coldfront_service.stdout == coldfront_db
+      fail_msg: >
+        A connection through /etc/pgedge/coldfront/pg_service.conf
+        reached "{{ coldfront_service.stdout }}", not {{ coldfront_db }}.
+
+  # In mesh mode the partitioner also connects to each peer, with the DSN
+  # Spock keeps for it, to detach a partition there. The DSN names
+  # pgedge_user and no password, and the service file still applies, so
+  # the password has to come from the password file the service file
+  # names. psql takes a DSN the same way, and the inventory gives
+  # db_user and pgedge_user different passwords, so a query through each
+  # DSN shows the partitioner can reach every peer.
+
+  - name: Read the DSN Spock keeps for each peer
+    become_user: postgres
+    command: >
+      psql -d {{ coldfront_db }} -t -A -c
+      "SELECT ni.if_dsn FROM spock.node nd
+       JOIN spock.node_interface ni ON ni.if_nodeid = nd.node_id
+       WHERE nd.node_id <> (SELECT node_id FROM spock.local_node)"
+    register: peer_dsns
+    changed_when: false
+    when: mesh
+
+  - name: Assert Spock keeps a DSN for every peer
+    assert:
+      that: peer_dsns.stdout_lines | length == peers | int
+      fail_msg: >
+        Spock keeps {{ peer_dsns.stdout_lines | length }} DSNs for this
+        node's peers, where it has {{ peers }} peers.
+    vars:
+      peers: "{{ ansible_play_hosts_all | length - 1 }}"
+    when: mesh
+
+  - name: Connect to each peer as the partitioner does
+    become_user: coldfront
+    command: psql -t -A -c "SELECT 1" "{{ item }}"
+    environment:
+      PGSERVICEFILE: /etc/pgedge/coldfront/pg_service.conf
+      PGSERVICE: coldfront
+    loop: "{{ peer_dsns.stdout_lines | default([]) }}"
+    changed_when: false
+    when: mesh
 
   # Each statement gets its own connection. Batched into one psql
   # invocation they would share an implicit transaction, where a failure
@@ -265,8 +351,8 @@
   # Every node commits to the same Iceberg table at the same time, one
   # row per transaction. Lakekeeper refuses a commit that races another
   # with a 409, and duckdb-iceberg does not retry it, so that row would
-  # be dropped without an error. Only the bakery ordering commits across
-  # nodes keeps every row.
+  # be lost. Only the bakery ordering commits across nodes keeps every
+  # row.
 
   - name: Insert from every node at the same time
     become_user: postgres

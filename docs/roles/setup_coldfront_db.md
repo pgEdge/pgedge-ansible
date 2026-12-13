@@ -8,15 +8,19 @@ the database joins Spock.
 
 The role performs the following tasks on inventory hosts:
 
-- Ask Postgres whether this node is a standby and which libraries it has
-  loaded, retrying while a replica is still coming up.
+- Ask Postgres whether this node is a standby, which libraries it has
+  loaded, and what `wal_sender_timeout` and
+  `coldfront.peer_alive_window_ms` are, retrying while a replica is still
+  coming up.
 - Check that Postgres has loaded `pg_duckdb` and `coldfront`, and stop
   with the reason if it has not.
+- In mesh mode, check that `wal_sender_timeout` is above zero and half of
+  it is below `coldfront.peer_alive_window_ms`, and stop with the reason if
+  it is not.
 - Create `coldfront_duckdb_role`, the NOLOGIN role `pg_duckdb` gates
   DuckDB execution on.
 - Create `coldfront_db`, the database ColdFront's tiered storage lives in.
-- Create the `pg_duckdb` and `coldfront` extensions in `coldfront_db`,
-  with `dblink` as well in mesh mode.
+- Create the `pg_duckdb` and `coldfront` extensions in `coldfront_db`.
 
 ## Role Dependencies
 
@@ -61,7 +65,7 @@ This role uses the following parameters from the inventory file:
 |-----------|----------|
 | `coldfront_duckdb_role` | NOLOGIN role `pg_duckdb` gates DuckDB execution on. |
 | `coldfront_db` | Database ColdFront's tiered storage lives in. |
-| `coldfront_mesh` | Whether to create the `dblink` extension the bakery uses. |
+| `coldfront_mesh` | Whether the role checks the settings ColdFront's bakery needs. |
 | `pg_port` | Port the role connects to Postgres on. |
 
 See the [ColdFront Configuration](../configuration/coldfront.md) reference
@@ -84,6 +88,15 @@ puts into Spock. Spock replicates a `CREATE EXTENSION` issued once a
 database has a Spock node to the other nodes, which create the extension
 themselves, so the role creates every extension before `setup_pgedge`
 runs, as upstream's mesh setup does.
+
+The bakery treats a peer as dead once its walsender has had no reply from
+it for `coldfront.peer_alive_window_ms`, and a walsender asks an idle peer
+for a reply every half of `wal_sender_timeout`. So ColdFront takes no
+claim, and makes no cold-tier write, unless `wal_sender_timeout` is above
+zero and half of it is below the window. `pg_parameters` may change
+either, so the role reads both from Postgres and stops the run where they
+do not meet that, rather than leave ColdFront to refuse the first
+cold-tier write. See [Tuning](../configuration/coldfront.md#tuning).
 
 ### Under HA
 

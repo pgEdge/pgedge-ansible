@@ -61,7 +61,7 @@ This role uses the following parameters from the inventory file:
 | `lakekeeper_bind_ip` | Address the Lakekeeper service binds. Defaults to `lakekeeper_host`, and differs only where the bind address is not the reachable one. |
 | `lakekeeper_port` | Port Lakekeeper's REST catalog and management API listen on. Shared with `setup_coldfront`. |
 | `lakekeeper_metrics_port` | Port for Lakekeeper's Prometheus metrics endpoint. Written into the service environment here. |
-| `lakekeeper_warehouse` | Name of the Iceberg warehouse this role creates over the object store. Shared with `setup_coldfront`. |
+| `lakekeeper_warehouse` | Name of the Iceberg warehouse this role creates over the object store. Shared with the pgEdge nodes, where it sets `coldfront.warehouse`. |
 | `pg_port` | Port the catalog's Postgres instance listens on, at the loopback address only. |
 | `lakekeeper_pg_data` | Data directory of the catalog's Postgres instance. Defaults to `lakekeeper` beside the platform's usual data directories. |
 | `lakekeeper_db` | Name of the private catalog database. |

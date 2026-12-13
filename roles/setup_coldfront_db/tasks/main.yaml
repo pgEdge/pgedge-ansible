@@ -6,16 +6,20 @@
 # zone, and before setup_pgedge.
 #
 # In mesh mode coldfront_db is one of db_names, which setup_pgedge puts into
-# Spock, and the bakery's claim and release go through dblink. Spock replicates
-# a CREATE EXTENSION issued once a database has a Spock node to the other
-# nodes, which create the extension themselves, so all of them are created
-# here, before setup_pgedge, as upstream's mesh setup does.
+# Spock. Spock replicates a CREATE EXTENSION issued once a database has a Spock
+# node to the other nodes, which create the extension themselves, so all of
+# them are created here, before setup_pgedge, as upstream's mesh setup does.
+# The bakery needs no extension of its own, since ColdFront opens its
+# loopback connection itself, from coldfront.loopback_dsn.
 #
 # Under HA this runs on each zone's leader only, and the replicas receive the
 # results through physical replication. After a failover the leader need not
 # be first_node_in_zone, so each node asks its own Postgres whether it is a
 # standby, as setup_coldfront does. A replica Patroni is still bringing up
-# does not answer at once, so the question is asked until it does.
+# does not answer at once, so the question is asked until it does. The same
+# query reads the settings the two checks below need. The window is read with
+# missing_ok, so that a node without ColdFront's libraries answers and the
+# first check can say so.
 
 - name: Ask Postgres whether this node is a standby
   community.postgresql.postgresql_query:
@@ -24,7 +28,11 @@
     login_unix_socket: /var/run/postgresql
     query: >-
       SELECT pg_is_in_recovery() AS standby,
-             current_setting('shared_preload_libraries') AS loaded
+             current_setting('shared_preload_libraries') AS loaded,
+             (SELECT reset_val FROM pg_settings
+               WHERE name = 'wal_sender_timeout') AS wal_sender_timeout,
+             current_setting('coldfront.peer_alive_window_ms', true)
+               AS peer_alive_window
   register: coldfront_db_node
   until: coldfront_db_node is success
   retries: 30
@@ -55,6 +63,34 @@
       {{ coldfront_db_node.query_result[0].loaded
          | split(',') | map('trim') | list }}
 
+# In mesh mode ColdFront's bakery waits for each peer to acknowledge a claim,
+# and treats a peer as dead once its walsender has had no reply from it for
+# coldfront.peer_alive_window_ms. A walsender asks an idle peer for a reply
+# every half of wal_sender_timeout, so ColdFront refuses every claim, and with
+# it every cold-tier write, unless the timeout is above zero and half of it is
+# below the window. pg_parameters may change either. Checking here stops the
+# run that set them, rather than the first cold-tier write after it. The
+# timeout is the reset_val ColdFront reads, in milliseconds, and the halving
+# is the integer division ColdFront does.
+
+- name: Ensure ColdFront's bakery can tell that an idle peer is alive
+  assert:
+    that:
+    - timeout | int > 0
+    - timeout | int // 2 < window | int
+    fail_msg: >-
+      wal_sender_timeout is {{ timeout }} ms and
+      coldfront.peer_alive_window_ms is {{ window }} ms on
+      {{ inventory_hostname }}. In mesh mode ColdFront takes no claim, and so
+      makes no cold-tier write, unless wal_sender_timeout is above zero and
+      half of it is below coldfront.peer_alive_window_ms. Set the two through
+      pg_parameters so that it is.
+    quiet: true
+  vars:
+    timeout: "{{ coldfront_db_node.query_result[0].wal_sender_timeout }}"
+    window: "{{ coldfront_db_node.query_result[0].peer_alive_window }}"
+  when: coldfront_mesh | bool
+
 - block:
   - name: Create the role pg_duckdb gates DuckDB execution on
     community.postgresql.postgresql_user:
@@ -75,9 +111,9 @@
       login_db: "{{ coldfront_db }}"
       login_port: "{{ pg_port }}"
       login_unix_socket: /var/run/postgresql
-    loop: >-
-      {{ (['dblink'] if coldfront_mesh | bool else [])
-         + ['pg_duckdb', 'coldfront'] }}
+    loop:
+    - pg_duckdb
+    - coldfront
 
   become: true
   become_user: postgres
