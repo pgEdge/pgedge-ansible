@@ -225,17 +225,38 @@
 # Lakekeeper this run just started started after its file was written, so the
 # comparison finds nothing to do.
 #
-# The start time is the current time less the process's age, both in whole
-# seconds, so it can be off by up to a second, and that second is allowed
-# for. A Lakekeeper that has already exited has no process, reads as never
-# started, and is restarted; the health check below then reports why it does
-# not stay up.
+# systemd records when it started Lakekeeper's main process, and gives it in
+# epoch seconds with --timestamp=unix, so nothing beyond systemd is needed.
+# That option is in systemd 251 and later, and Red Hat added it to the
+# systemd 250 of Rocky Linux 9.1. Rocky Linux 9.0 lacks it, and there the task
+# fails, rather than reading as never started and restarting Lakekeeper on
+# every run. Rocky Linux updates only the current point release of each major
+# version, so a supported Rocky Linux 9 host runs the current one, and 9.0 has
+# had no updates since November 2022. ps is not used, because the collection
+# does not install it and a host built from a Rocky Linux 9 container image, as
+# the test hosts are, does not have it. The time is in whole seconds, so it can
+# be up to a second early, and that second is allowed for. A Lakekeeper that
+# has already exited has no process, reads as never started, and is restarted;
+# the health check below then reports why it does not stay up.
+#
+# systemd does not move the recorded time if the clock is stepped after
+# Lakekeeper starts. If the clock was behind at boot, the next run takes an
+# unchanged environment file for a new one and restarts Lakekeeper once. If it
+# was ahead, a change made before the clock catches up looks older than the
+# process, and Lakekeeper is not restarted to read it. Either needs the clock
+# to be off at boot by more than the time between Lakekeeper's start and the
+# change, which on a server that keeps its clock synchronized means a change
+# made within seconds of a reboot. That is rare enough that working the start
+# time out of /proc, which the kernel moves with the clock, is not worth the
+# extra code.
 
 - name: Read when Lakekeeper started
   shell: >-
     pid=$(systemctl show --property=MainPID --value lakekeeper);
     if [ "${pid:-0}" -gt 0 ]; then
-    echo $(( $(date +%s) - $(ps -o etimes= -p "${pid}") ));
+    started=$(systemctl show --timestamp=unix
+    --property=ExecMainStartTimestamp --value lakekeeper) &&
+    echo "${started#@}";
     else echo 0; fi
   register: lakekeeper_start_time
   changed_when: false

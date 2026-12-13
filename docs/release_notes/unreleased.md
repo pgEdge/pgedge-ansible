@@ -235,3 +235,15 @@ instead, as [Changed](#changed) describes.
   prints each task's arguments, and theirs carry the password. They now set
   `no_log`, which covers ColdFront's password file too, since the same tasks
   write it. (#86)
+- `setup_lakekeeper` no longer fails on a Rocky Linux 9 host without
+  `procps-ng`. The role restarts Lakekeeper when its environment file is
+  newer than the running process, and it found when the process started with
+  `ps`, which the collection does not install, so the deployment stopped
+  with `ps: command not found`. It now reads the start time systemd records for
+  Lakekeeper's main process. That needs `systemctl show --timestamp=unix`,
+  which every supported system has. Rocky Linux 9.0 lacks it, but Rocky Linux
+  updates only the current point release of each major version, and 9.0 has had
+  no updates since November 2022. Rocky Linux 10 was not affected, because
+  `procps-ng` is installed there as a dependency of the packages `init_server`
+  installs. [Restarts](../roles/setup_lakekeeper.md#restarts) describes what
+  happens if the clock is corrected shortly after a reboot. (#94)

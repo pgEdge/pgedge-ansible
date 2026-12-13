@@ -58,6 +58,9 @@ in full.
   mode no longer has the function and the setting the roles used. (#86)
 - Running a playbook with `-vvv` no longer prints the passwords the collection
   writes to password files. (#86)
+- `setup_lakekeeper` reads when Lakekeeper started from systemd instead of
+  `ps`, so it no longer fails on a Rocky Linux 9 host without `procps-ng`.
+  (#94)
 
 ## v2.3.0
 

@@ -166,6 +166,27 @@ environment file. An environment file newer than the running process is
 one Lakekeeper has not read, so a run that wrote the file and failed before
 the restart is caught by the next run.
 
+The role reads the start time systemd records, with
+`systemctl show --timestamp=unix`. That option is in systemd 251 and later,
+and Red Hat added it to the systemd 250 of Rocky Linux 9.1. Rocky Linux 9.0
+lacks it, and there the role fails. Rocky Linux updates only the current
+point release of each major version, so a supported Rocky Linux 9 host runs
+the current one, and 9.0 has had no updates since November 2022.
+
+systemd does not move the recorded time if the clock is stepped after
+Lakekeeper starts. If the clock was behind at boot, the next run takes an
+unchanged environment file for a new one and restarts Lakekeeper once. If
+it was ahead, a change made before the clock catches up looks older than
+the process, and Lakekeeper is not restarted to read it. Either needs the
+clock to be off at boot by more than the time between Lakekeeper's start
+and the change, which on a server that keeps its clock synchronized means a
+change made within seconds of a reboot. To apply such a change, restart
+Lakekeeper on its host.
+
+```bash
+sudo systemctl restart lakekeeper
+```
+
 ## Artifacts
 
 | File | New / Modified | Explanation |
