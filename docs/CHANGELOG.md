@@ -58,6 +58,9 @@ in full.
   mode no longer has the function and the setting the roles used. (#86)
 - Running a playbook with `-vvv` no longer prints the passwords the collection
   writes to password files. (#86)
+- `install_lakekeeper` installs `procps-ng` (`procps` on Debian and Ubuntu),
+  so `setup_lakekeeper` no longer fails on a host without `ps`, such as one
+  built from the Rocky Linux 9 container image. (#94)
 
 ## v2.3.0
 

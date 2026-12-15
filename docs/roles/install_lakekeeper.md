@@ -9,7 +9,8 @@ the catalog alone and never runs Spock.
 The role performs the following tasks on inventory hosts:
 
 - Install the `pgedge-lakekeeper` package, the Postgres packages for
-  `pg_version`, and `pgedge-python3-psycopg2`.
+  `pg_version`, `pgedge-python3-psycopg2`, and `procps-ng` (`procps` on
+  Debian and Ubuntu).
 
 ## Role Dependencies
 
@@ -77,7 +78,10 @@ defaults.
    name instead, and splits client tools (`pgedge-postgresql<ver>`) from
    the server binaries (`pgedge-postgresql<ver>-server`), both of which
    this role installs. On RHEL it also installs the contrib package, which
-   holds the extensions Lakekeeper's migration needs.
+   holds the extensions Lakekeeper's migration needs. On every system it
+   installs `procps-ng`, or `procps` on Debian and Ubuntu, for the `ps`
+   command `setup_lakekeeper` uses. A full install has `ps`, but a host
+   built from a container image may not.
 
 ## Artifacts
 

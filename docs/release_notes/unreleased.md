@@ -235,3 +235,12 @@ instead, as [Changed](#changed) describes.
   prints each task's arguments, and theirs carry the password. They now set
   `no_log`, which covers ColdFront's password file too, since the same tasks
   write it. (#86)
+- `setup_lakekeeper` no longer fails on a host without `ps`. The role
+  restarts Lakekeeper when its environment file is newer than the running
+  process, and it finds when the process started with `ps`. `ps` comes from
+  `procps-ng`, which is in Rocky Linux's core package group, so even a
+  minimal install has it, but a host built from the Rocky Linux 9 container
+  image does not, and there the deployment stopped with
+  `ps: command not found`. `install_lakekeeper` now installs `procps-ng`, or
+  `procps` on Debian and Ubuntu, so `ps` is present however the host was
+  built. (#94)
