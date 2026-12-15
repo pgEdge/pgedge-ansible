@@ -11,6 +11,8 @@
 #   - applying the roles with nothing changed changes nothing: Lakekeeper is
 #     not restarted and its warehouse not recreated or updated, and no node
 #     rewrites its configuration, reloads or restarts,
+#   - a changed Lakekeeper setting restarts Lakekeeper to read it, once, and
+#     an environment file a failed run left unread is read on the next run,
 #   - turning ColdFront off unloads its libraries, with no restart left
 #     pending,
 #   - turning it on again restarts each node to load them, with no restart
@@ -36,6 +38,9 @@
 
   vars:
     started_query: systemctl show --property=ExecMainStartTimestamp lakekeeper
+    start_query: >-
+      systemctl show --property=ExecMainStartTimestampMonotonic --value
+      lakekeeper
 
   tasks:
   - name: Read when Lakekeeper started
@@ -68,6 +73,118 @@
         its storage profile or restarted it:
         {{ lakekeeper_started_before.stdout }} became
         {{ lakekeeper_started_after.stdout }}.
+
+  # Lakekeeper reads its environment file only when it starts, so the role
+  # restarts it when the file is newer than the running process. Moving the
+  # metrics port changes the file without touching the catalog, and the port
+  # Lakekeeper then answers on shows which file it read. The start time is
+  # compared in microseconds since boot, which no clock correction moves.
+  - name: Read the metrics port Lakekeeper was deployed with
+    command: >-
+      sed -n 's/^LAKEKEEPER__METRICS_PORT=//p' /etc/lakekeeper/lakekeeper.env
+    register: metrics_port_read
+    changed_when: false
+    become: true
+
+  - name: Note the deployed metrics port and the one to move it to
+    set_fact:
+      metrics_port_deployed: "{{ metrics_port_read.stdout | int }}"
+      metrics_port_moved: "{{ metrics_port_read.stdout | int + 1 }}"
+
+  - name: Read when Lakekeeper started
+    command: "{{ start_query }}"
+    register: lakekeeper_start_before_move
+    changed_when: false
+
+  - name: Apply the Lakekeeper role with the metrics port moved
+    include_role:
+      name: setup_lakekeeper
+    vars:
+      lakekeeper_metrics_port: "{{ metrics_port_moved }}"
+
+  - name: Read when Lakekeeper started
+    command: "{{ start_query }}"
+    register: lakekeeper_start_after_move
+    changed_when: false
+
+  - name: Check Lakekeeper serves its metrics on the moved port
+    uri:
+      url: "http://{{ lakekeeper_host }}:{{ metrics_port_moved }}/metrics"
+    register: lakekeeper_metrics
+    retries: 15
+    delay: 2
+    until: lakekeeper_metrics is success
+
+  - name: Assert Lakekeeper was restarted to read its new environment
+    assert:
+      that:
+      - lakekeeper_env_file is changed
+      - lakekeeper_start_after_move.stdout | int
+        > lakekeeper_start_before_move.stdout | int
+      fail_msg: >
+        Moving the metrics port on {{ inventory_hostname }} did not both
+        rewrite Lakekeeper's environment file and restart Lakekeeper.
+
+  - name: Apply the Lakekeeper role with the metrics port moved again
+    include_role:
+      name: setup_lakekeeper
+    vars:
+      lakekeeper_metrics_port: "{{ metrics_port_moved }}"
+
+  - name: Read when Lakekeeper started
+    command: "{{ start_query }}"
+    register: lakekeeper_start_after_repeat
+    changed_when: false
+
+  - name: Assert applying the same port again changed nothing
+    assert:
+      that:
+      - lakekeeper_env_file is not changed
+      - lakekeeper_start_after_repeat.stdout
+        == lakekeeper_start_after_move.stdout
+      fail_msg: >
+        Applying the same metrics port again to {{ inventory_hostname }}
+        rewrote Lakekeeper's environment file or restarted it.
+
+  # A run that writes the file and fails before the restart leaves the file
+  # newer than the process. Writing the deployed port back without a restart
+  # stands in for that run, and the next run, finding the file already as it
+  # wants it, has to restart Lakekeeper all the same. That also puts the host
+  # back as it was deployed.
+  - name: Put the deployed metrics port back without restarting Lakekeeper
+    lineinfile:
+      path: /etc/lakekeeper/lakekeeper.env
+      regexp: '^LAKEKEEPER__METRICS_PORT='
+      line: "LAKEKEEPER__METRICS_PORT={{ metrics_port_deployed }}"
+    become: true
+
+  - name: Apply the Lakekeeper role the host was deployed with
+    include_role:
+      name: setup_lakekeeper
+
+  - name: Read when Lakekeeper started
+    command: "{{ start_query }}"
+    register: lakekeeper_start_after_resume
+    changed_when: false
+
+  - name: Check Lakekeeper serves its metrics on the deployed port
+    uri:
+      url: "http://{{ lakekeeper_host }}:{{ metrics_port_deployed }}/metrics"
+    register: lakekeeper_metrics
+    retries: 15
+    delay: 2
+    until: lakekeeper_metrics is success
+
+  - name: Assert the file left unread was read by a restart
+    assert:
+      that:
+      - lakekeeper_env_file is not changed
+      - lakekeeper_start_after_resume.stdout | int
+        > lakekeeper_start_after_repeat.stdout | int
+      fail_msg: >
+        Lakekeeper's environment file on {{ inventory_hostname }} was newer
+        than the running process, but applying the role did not restart
+        Lakekeeper to read it.
 
 - hosts: pgedge
   any_errors_fatal: true
