@@ -238,8 +238,10 @@ instead, as [Changed](#changed) describes.
 - `setup_lakekeeper` no longer fails on a Rocky Linux 9 host without
   `procps-ng`. The role restarts Lakekeeper when its environment file is
   newer than the running process, and it found when the process started with
-  `ps`, which the collection does not install, so the deployment stopped
-  with `ps: command not found`. It now reads the start time systemd records for
+  `ps`. `ps` comes from `procps-ng`, which is in Rocky Linux's core package
+  group, so even a minimal install has it, but a host built from the Rocky
+  Linux 9 container image does not, and there the deployment stopped with
+  `ps: command not found`. It now reads the start time systemd records for
   Lakekeeper's main process. That needs `systemctl show --timestamp=unix`,
   which every supported system has. Rocky Linux 9.0 lacks it, but Rocky Linux
   updates only the current point release of each major version, and 9.0 has had
