@@ -18,6 +18,11 @@
          else 'pgedge-postgresql-' ~ pg_version }}
     # Needed by the community.postgresql modules setup_lakekeeper uses.
     - pgedge-python3-psycopg2
+    # Provides ps, which setup_lakekeeper reads Lakekeeper's age with. A full
+    # install has it, but a host built from a container image may not.
+    - >-
+      {{ 'procps-ng' if ansible_facts['os_family'] == 'RedHat'
+         else 'procps' }}
     state: present
   retries: 5
   delay: 20
