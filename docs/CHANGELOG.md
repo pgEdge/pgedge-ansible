@@ -12,6 +12,24 @@ in full.
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## v2.4.0
+
+This release deploys Prometheus exporters across the cluster when
+`monitoring_enabled` is set. In SSH mode, `init_server` creates ECDSA P-384
+keys by default in place of Ed25519, and `known_hosts` records every host key
+type `sshd` presents. The ColdFront roles follow ColdFront 1.0.0. A cluster
+running a ColdFront beta stays on v2.3.0; see
+[Upgrading from v2.3.0](release_notes/v2.4.0.md#upgrading-from-v230).
+
+The [release notes](release_notes/v2.4.0.md#changes) describe each change
+in full.
+
+### Added
+
 - New `install_exporters` and `setup_exporters` roles deploy Prometheus
   exporters when `monitoring_enabled` is set on `all`: `node_exporter` on
   every host, and `postgres_exporter`, `sql_exporter` for Spock and
